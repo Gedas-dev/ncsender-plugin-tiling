@@ -1,0 +1,1397 @@
+<style>
+  .tl-dialog { padding: 16px 18px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: var(--color-text-primary, #333); max-width: 920px; font-size: 14px; line-height: 1.4; }
+  .tl-dialog * { box-sizing: border-box; }
+  .tl-dialog [hidden] { display: none !important; }
+  .tl-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tl-file { font-weight: 700; font-size: 1.05em; overflow-wrap: anywhere; }
+  .tl-meta { color: var(--color-text-secondary, #666); font-size: .88em; }
+  .tl-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 16px; align-items: start; }
+  @media (max-width: 760px) { .tl-cols { grid-template-columns: minmax(0, 1fr); } }
+  .tl-card { border: 1px solid var(--color-border, #ddd); border-radius: 8px; padding: 12px 14px; background: var(--color-surface-muted, #f5f5f5); margin-bottom: 12px; }
+  .tl-card h4 { margin: 0 0 8px; font-size: .78em; letter-spacing: .07em; text-transform: uppercase; color: var(--color-text-secondary, #666); }
+  .tl-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+  .tl-row > label { flex: 1 1 auto; min-width: 0; }
+  .tl-row input[type=text] { flex: 0 0 6.2em; width: 6.2em; padding: 6px 8px; border: 1px solid var(--color-border, #ccc); border-radius: 6px; background: var(--color-surface, #fff); color: inherit; font: inherit; text-align: right; }
+  .tl-row input[type=text]:focus { outline: 2px solid var(--color-accent, #4a90e2); outline-offset: 0; }
+  .tl-unit { flex: 0 0 4.3em; white-space: nowrap; color: var(--color-text-secondary, #666); font-size: .88em; }
+  .tl-hint { color: var(--color-text-secondary, #666); font-size: .84em; margin: 2px 0 8px; }
+  .tl-seg { display: inline-flex; border: 1px solid var(--color-border, #ccc); border-radius: 6px; overflow: hidden; }
+  .tl-seg button { border: 0; padding: 6px 16px; background: var(--color-surface, #fff); color: inherit; font: inherit; cursor: pointer; }
+  .tl-seg button + button { border-left: 1px solid var(--color-border, #ccc); }
+  .tl-seg button.on { background: var(--color-accent, #4a90e2); color: #fff; font-weight: 600; }
+  .tl-check { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; cursor: pointer; }
+  .tl-check input { margin-top: 3px; flex: none; }
+  .tl-more > summary { cursor: pointer; color: var(--color-accent, #4a90e2); font-weight: 600; font-size: .9em; padding: 2px 0; }
+  .tl-canvas-wrap { border: 1px solid var(--color-border, #ddd); border-radius: 8px; background: var(--color-surface, #fff); padding: 6px; }
+  .tl-canvas-wrap canvas { display: block; width: 100%; height: 250px; }
+  .tl-summary { margin: 10px 0 0; font-weight: 600; }
+  .tl-list { margin: 6px 0 0; padding: 0; list-style: none; font-size: .9em; }
+  .tl-list li { padding: 2px 0; display: flex; gap: 8px; }
+  .tl-swatch { flex: none; width: 12px; height: 12px; border-radius: 3px; margin-top: 4px; }
+  .tl-msg { border-radius: 6px; padding: 8px 10px; margin: 8px 0 0; font-size: .9em; }
+  .tl-msg.bad { background: color-mix(in srgb, var(--color-danger, #e53935) 14%, transparent); border: 1px solid var(--color-danger, #e53935); }
+  .tl-msg.warn { background: color-mix(in srgb, #f5a623 16%, transparent); border: 1px solid #f5a623; }
+  .tl-msg.good { background: color-mix(in srgb, var(--color-success, #43a047) 14%, transparent); border: 1px solid var(--color-success, #43a047); }
+  .tl-msg ul { margin: 0; padding-left: 18px; }
+  .tl-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  .tl-btn { border: 1px solid var(--color-border, #ccc); border-radius: 6px; padding: 8px 18px; font: inherit; font-weight: 600; cursor: pointer; background: var(--color-surface, #fff); color: inherit; }
+  .tl-btn.primary { background: var(--color-accent, #4a90e2); border-color: var(--color-accent, #4a90e2); color: #fff; }
+  .tl-btn:disabled { opacity: .5; cursor: not-allowed; }
+  .tl-btn.small { padding: 5px 12px; font-size: .9em; }
+  .tl-tiles { width: 100%; border-collapse: collapse; }
+  .tl-tiles td { padding: 8px 6px; border-top: 1px solid var(--color-border, #ddd); vertical-align: middle; }
+  .tl-tiles tr:first-child td { border-top: 0; }
+  .tl-tiles .n { font-weight: 700; white-space: nowrap; }
+  .tl-tiles .st { color: var(--color-text-secondary, #666); font-size: .88em; }
+  .tl-tiles tr.now td { background: color-mix(in srgb, var(--color-accent, #4a90e2) 12%, transparent); }
+  .tl-tiles .act { text-align: right; white-space: nowrap; }
+  .tl-steps { margin: 0; padding-left: 20px; }
+  .tl-steps li { margin: 6px 0; }
+  .tl-upd { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px; margin-bottom: 14px; border: 1px solid var(--color-border, #3a4652); border-radius: 8px; background: color-mix(in srgb, var(--color-accent, #4a90e2) 12%, transparent); }
+  .tl-upd-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .tl-upd-text { flex: 1 1 14em; min-width: 0; font-size: .92em; }
+  .tl-upd-list { margin: 0; padding: 8px 12px 8px 30px; border-radius: 8px; background: var(--color-surface-muted, #1c252e); font-size: .86em; max-height: 30vh; overflow-y: auto; }
+  .tl-upd-list h5 { margin: 6px 0 2px -18px; font-size: .78em; letter-spacing: .07em; text-transform: uppercase; color: var(--color-text-secondary, #9aa7b3); }
+</style>
+
+<div class="tl-dialog" id="tl-root">
+  <div class="tl-upd" id="tl-upd" role="status" hidden>
+    <div class="tl-upd-row">
+      <span class="tl-upd-text" id="tl-upd-text"></span>
+      <button type="button" class="tl-btn small" id="tl-upd-notes">What's new</button>
+      <button type="button" class="tl-btn small primary" id="tl-upd-go">Update now</button>
+    </div>
+    <ul class="tl-upd-list" id="tl-upd-list" hidden></ul>
+  </div>
+
+  <div class="tl-head">
+    <span class="tl-file" id="tl-file">Tiling</span>
+    <span class="tl-meta" id="tl-meta"></span>
+  </div>
+
+  <div id="tl-wait" class="tl-hint">Reading the program&hellip;</div>
+  <div id="tl-problem" class="tl-msg bad" hidden></div>
+
+  <!-- Setup: split the loaded program into tiles -->
+  <div id="tl-setup" hidden>
+    <div class="tl-cols">
+      <div>
+        <div class="tl-card">
+          <h4>Tiles</h4>
+          <div class="tl-row">
+            <label id="tl-axis-label">The job is too long along</label>
+            <span class="tl-seg" role="group" aria-labelledby="tl-axis-label">
+              <button type="button" id="tl-axis-y">Y</button><button type="button" id="tl-axis-x">X</button>
+            </span>
+          </div>
+          <div class="tl-row">
+            <label for="tl-length">Tile length</label>
+            <input type="text" inputmode="decimal" id="tl-length" autocomplete="off">
+            <span class="tl-unit">mm</span>
+          </div>
+          <div class="tl-hint" id="tl-length-hint">How far the machine cuts along this axis in one go.</div>
+          <div class="tl-row">
+            <label for="tl-overlap">Overlap</label>
+            <input type="text" inputmode="decimal" id="tl-overlap" autocomplete="off">
+            <span class="tl-unit">mm</span>
+          </div>
+          <div class="tl-hint">Each tile cuts this far into the next one, so both tiles cut the strip between them. 0 is fine with good alignment.</div>
+          <label class="tl-check"><input type="checkbox" id="tl-skip"> <span>Leave out tool changes for tools a tile does not use</span></label>
+        </div>
+
+        <div class="tl-card" id="tl-heights-card">
+          <details class="tl-more" id="tl-heights">
+            <summary>Heights and plunge feed</summary>
+            <div class="tl-hint">At a tile edge the tool lifts to the safe height, and on the way back it comes down fast to "Rapid down to", then at the plunge feed. Leave a field empty to use the value read from the program.</div>
+            <div class="tl-row"><label for="tl-safe">Safe height (Z)</label><input type="text" inputmode="decimal" id="tl-safe" autocomplete="off"><span class="tl-unit">mm</span></div>
+            <div class="tl-row"><label for="tl-from">Rapid down to (Z)</label><input type="text" inputmode="decimal" id="tl-from" autocomplete="off"><span class="tl-unit">mm</span></div>
+            <div class="tl-row"><label for="tl-feed">Plunge feed</label><input type="text" inputmode="decimal" id="tl-feed" autocomplete="off"><span class="tl-unit">mm/min</span></div>
+          </details>
+        </div>
+
+        <div class="tl-card">
+          <h4>Lining up the next tile</h4>
+          <label class="tl-check"><input type="radio" name="tl-align" id="tl-align-move" value="move"> <span>I move the material by exactly the step, with pins, a stop or a fence. Work zero stays where it is.</span></label>
+          <label class="tl-check"><input type="radio" name="tl-align" id="tl-align-marks" value="marks"> <span>Cut two small registration marks. After moving the material I put the bit over mark A and set zero there.</span></label>
+          <div id="tl-marks" hidden>
+            <div class="tl-row"><label for="tl-mark-a" id="tl-mark-a-label">Mark A at X</label><input type="text" inputmode="decimal" id="tl-mark-a" autocomplete="off"><span class="tl-unit">mm</span></div>
+            <div class="tl-row"><label for="tl-mark-b" id="tl-mark-b-label">Mark B at X</label><input type="text" inputmode="decimal" id="tl-mark-b" autocomplete="off"><span class="tl-unit">mm</span></div>
+            <div class="tl-row"><label for="tl-mark-z">Bottom of the marks (Z)</label><input type="text" inputmode="decimal" id="tl-mark-z" autocomplete="off" placeholder="-0.5"><span class="tl-unit">mm</span></div>
+            <div class="tl-hint">Each mark is one plunge with the first tool a tile uses, on the line where the next tile starts. Put them in waste material. Z is in the program's own coordinates: -0.5 is half a millimetre deep only when Z zero is the top of the material.</div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="tl-canvas-wrap"><canvas id="tl-canvas" width="940" height="500" aria-label="Top view of the program with the tiles"></canvas></div>
+        <div class="tl-summary" id="tl-summary"></div>
+        <ul class="tl-list" id="tl-tile-list"></ul>
+        <div class="tl-msg warn" id="tl-warnings" hidden></div>
+        <div class="tl-msg bad" id="tl-errors" hidden></div>
+      </div>
+    </div>
+    <div class="tl-actions">
+      <button type="button" class="tl-btn" id="tl-resume" hidden>Back to the tiles</button>
+      <button type="button" class="tl-btn" id="tl-close-1">Close</button>
+      <button type="button" class="tl-btn primary" id="tl-create" disabled>Create tiles</button>
+    </div>
+  </div>
+
+  <!-- Run: the tiles exist; load them one after the other -->
+  <div id="tl-run" hidden>
+    <div class="tl-cols">
+      <div>
+        <div class="tl-card">
+          <h4>Tiles</h4>
+          <table class="tl-tiles" id="tl-run-tiles"></table>
+          <div class="tl-hint" id="tl-run-where"></div>
+        </div>
+      </div>
+      <div>
+        <div class="tl-card">
+          <h4 id="tl-steps-title">Before the next tile</h4>
+          <ol class="tl-steps" id="tl-steps"></ol>
+          <div class="tl-row" id="tl-zero-row" hidden>
+            <button type="button" class="tl-btn" id="tl-zero">Set X/Y zero from mark A</button>
+          </div>
+          <div class="tl-msg good" id="tl-run-ok" hidden></div>
+          <div class="tl-msg warn" id="tl-run-warn" hidden></div>
+          <div class="tl-msg bad" id="tl-run-bad" hidden></div>
+        </div>
+      </div>
+    </div>
+    <div class="tl-actions">
+      <button type="button" class="tl-btn" id="tl-again">Change the tiles</button>
+      <button type="button" class="tl-btn" id="tl-close-2">Close</button>
+      <button type="button" class="tl-btn primary" id="tl-load-next">Load tile</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* TL-CORE-START: pure logic, no page access. tests/tiling.test.cjs runs this block on its own. */
+var TL = (function () {
+  var EPS = 1e-6;          // mm: closer than this is the same place
+  var ARC_TOL = 0.01;      // mm: chord error when an arc in a vertical plane is turned into short lines
+  var MAX_TILES = 40;
+  var TWO_PI = Math.PI * 2;
+  var AX = ['X', 'Y', 'Z'];
+  var SPINUP_SECONDS = 3;  // dwell after a spindle start that the plugin has to put back (see beforeCut)
+
+  function isNum(v) { return typeof v === 'number' && isFinite(v); }
+  function same(a, b) { return isNum(a) && isNum(b) && Math.abs(a - b) < 1e-5; }
+  function fail(message, lineNo) {
+    var e = new Error(lineNo ? 'Line ' + lineNo + ': ' + message : message);
+    e.tiling = true; e.lineNo = lineNo || 0;
+    return e;
+  }
+  function num(v, decimals) {
+    var s = v.toFixed(decimals === undefined ? 4 : decimals);
+    if (s.indexOf('.') >= 0) s = s.replace(/0+$/, '').replace(/\.$/, '');
+    return s === '-0' ? '0' : s;
+  }
+
+  // ---- Reading a line ----
+  // G-codes the tiler understands, keyed by the code times ten (G38.2 -> 382).
+  var OK_G = { 0: 1, 10: 1, 20: 1, 30: 1, 40: 1, 170: 1, 180: 1, 190: 1, 200: 1, 210: 1, 280: 1, 281: 1, 300: 1, 301: 1,
+    400: 1, 430: 1, 431: 1, 490: 1, 530: 1, 540: 1, 550: 1, 560: 1, 570: 1, 580: 1, 590: 1, 591: 1, 592: 1, 593: 1,
+    610: 1, 611: 1, 640: 1, 800: 1, 900: 1, 910: 1, 911: 1, 940: 1, 950: 1, 960: 1, 970: 1, 980: 1, 990: 1 };
+  function badG(key, text) {
+    if (key === 100) return 'G10 (changing work offsets inside the program) is not supported';
+    if (key >= 380 && key < 390) return 'probing (' + text + ') is not supported';
+    if (key === 410 || key === 420) return 'cutter compensation (' + text + ') is not supported';
+    if (key === 730 || (key >= 810 && key <= 890)) return 'drilling cycles (' + text + ') are not supported. Post the program with the cycles written out as moves';
+    if (key === 901) return 'absolute arc centres (G90.1) are not supported';
+    if (key >= 920 && key < 930) return 'G92 offsets are not supported';
+    if (key === 930) return 'inverse time feed (G93) is not supported';
+    return text + ' is not supported';
+  }
+  function stripComments(raw) {
+    if (raw.indexOf('(') < 0 && raw.indexOf(';') < 0) return raw;
+    var out = '', depth = 0, i, c;
+    for (i = 0; i < raw.length; i++) {
+      c = raw.charAt(i);
+      if (depth === 0 && c === ';') break;
+      if (c === '(') { depth++; continue; }
+      if (c === ')') { if (depth > 0) depth--; continue; }
+      if (depth === 0) out += c;
+    }
+    return out;
+  }
+  var WORD = /([A-Z])([+-]?(?:\d+\.?\d*|\.\d+))/g;
+  function readLine(raw, lineNo) {
+    var code = stripComments(raw).toUpperCase().replace(/\s+/g, '');
+    if (!code) return null;
+    var c0 = code.charAt(0);
+    if (c0 === '%' || c0 === '$') return { special: c0, code: code };
+    var words = [], m, used = 0;
+    WORD.lastIndex = 0;
+    while ((m = WORD.exec(code))) { words.push({ l: m[1], v: parseFloat(m[2]), t: m[0] }); used += m[0].length; }
+    if (used !== code.length) throw fail('this line cannot be read (expressions, parameters and subprograms are not supported): ' + raw.trim().slice(0, 40), lineNo);
+    return { words: words };
+  }
+
+  // ---- Arcs ----
+  function mod2pi(x) { x = x % TWO_PI; return x < 0 ? x + TWO_PI : x; }
+  // The arc of a G2/G3 line, worked out the way grbl does it.
+  function arcGeom(st, p0, p1, val, clockwise, lineNo) {
+    var a0, a1, lin;
+    if (st.plane === 17) { a0 = 0; a1 = 1; lin = 2; } else if (st.plane === 18) { a0 = 2; a1 = 0; lin = 1; } else { a0 = 1; a1 = 2; lin = 0; }
+    if (!isNum(p0[a0]) || !isNum(p0[a1]) || !isNum(p1[a0]) || !isNum(p1[a1])) throw fail('an arc starts before the position is known', lineNo);
+    var offs = [('I' in val ? val.I : 0) * st.scale, ('J' in val ? val.J : 0) * st.scale, ('K' in val ? val.K : 0) * st.scale];
+    var x = p1[a0] - p0[a0], y = p1[a1] - p0[a1], o0, o1;
+    if ('R' in val) {
+      var r = val.R * st.scale;
+      if (Math.abs(x) < 1e-9 && Math.abs(y) < 1e-9) throw fail('an arc with R must end at a different point', lineNo);
+      var h2 = 4 * r * r - x * x - y * y;
+      if (h2 < 0) { if (h2 < -1e-3) throw fail('the arc radius is too small for its end point', lineNo); h2 = 0; }
+      var h = -Math.sqrt(h2) / Math.sqrt(x * x + y * y);
+      if (!clockwise) h = -h;
+      if (r < 0) h = -h;
+      o0 = 0.5 * (x - y * h); o1 = 0.5 * (y + x * h);
+    } else {
+      if (!(AX[a0] === 'X' ? 'I' in val : AX[a0] === 'Y' ? 'J' in val : 'K' in val) &&
+          !(AX[a1] === 'X' ? 'I' in val : AX[a1] === 'Y' ? 'J' in val : 'K' in val)) throw fail('an arc without a centre (I, J, K) or radius (R)', lineNo);
+      o0 = offs[a0]; o1 = offs[a1];
+    }
+    var rad = Math.sqrt(o0 * o0 + o1 * o1);
+    if (rad < 1e-9) throw fail('an arc with no radius', lineNo);
+    var rx = -o0, ry = -o1, ex = x - o0, ey = y - o1;         // centre to start, centre to end
+    var sweep = Math.atan2(rx * ey - ry * ex, rx * ex + ry * ey);
+    if (clockwise) { if (sweep >= -5e-7) sweep -= TWO_PI; } else if (sweep <= 5e-7) sweep += TWO_PI;
+    return { a0: a0, a1: a1, lin: lin, c0: p0[a0] + o0, c1: p0[a1] + o1, r: rad, start: Math.atan2(ry, rx), sweep: sweep, cw: clockwise };
+  }
+  function lerp(v0, v1, t) {
+    if (t <= 0) return v0;
+    if (t >= 1) return v1;
+    if (isNum(v0) && isNum(v1)) return v0 + (v1 - v0) * t;
+    return (!isNum(v0) && !isNum(v1)) ? NaN : undefined;      // undefined: one end is not known
+  }
+  function arcPoint(arc, p0, p1, t) {
+    if (t <= 0) return [p0[0], p0[1], p0[2]];
+    if (t >= 1) return [p1[0], p1[1], p1[2]];
+    var ang = arc.start + arc.sweep * t, p = [0, 0, 0];
+    p[arc.a0] = arc.c0 + arc.r * Math.cos(ang);
+    p[arc.a1] = arc.c1 + arc.r * Math.sin(ang);
+    p[arc.lin] = lerp(p0[arc.lin], p1[arc.lin], t);
+    return p;
+  }
+  function linePoint(p0, p1, t) { return [lerp(p0[0], p1[0], t), lerp(p0[1], p1[1], t), lerp(p0[2], p1[2], t)]; }
+  // Where along the arc (0..1) it passes the angle, or null when it never does.
+  function arcT(arc, theta) {
+    var d = arc.sweep > 0 ? mod2pi(theta - arc.start) : mod2pi(arc.start - theta);
+    var t = d / Math.abs(arc.sweep);
+    return t <= 1 ? t : null;
+  }
+  // Lowest and highest value of one axis (0 or 1 within the arc's plane) over part of an arc.
+  // v0 and v1 are the values at the two ends as the program gives them (its end point is
+  // rarely exactly on the circle).
+  function arcRange(arc, which, t0, t1, v0, v1) {
+    var c = which === 0 ? arc.c0 : arc.c1;
+    var lo = Math.min(v0, v1), hi = Math.max(v0, v1);
+    var tMax = arcT(arc, which === 0 ? 0 : Math.PI / 2), tMin = arcT(arc, which === 0 ? Math.PI : -Math.PI / 2);
+    if (tMax !== null && tMax > t0 && tMax < t1 && c + arc.r > hi) hi = c + arc.r;
+    if (tMin !== null && tMin > t0 && tMin < t1 && c - arc.r < lo) lo = c - arc.r;
+    return [lo, hi];
+  }
+  // The parts (0..1) of an arc in the XY plane that lie between lo and hi on axis a.
+  // u0 and u1 are the program's own values at the two ends: an end that the program puts inside
+  // (its end point is rarely exactly on the circle) is not cut off a hair short.
+  function clipArc(arc, a, lo, hi, u0, u1) {
+    var which = a === arc.a0 ? 0 : 1, c = which === 0 ? arc.c0 : arc.c1, f = which === 0 ? Math.cos : Math.sin;
+    var ts = [0, 1], i, j, v, th, t;
+    var cuts = [lo - EPS, hi + EPS];
+    for (i = 0; i < 2; i++) {
+      v = (cuts[i] - c) / arc.r;
+      if (v <= -1 || v >= 1) continue;
+      th = which === 0 ? [Math.acos(v), -Math.acos(v)] : [Math.asin(v), Math.PI - Math.asin(v)];
+      for (j = 0; j < 2; j++) { t = arcT(arc, th[j]); if (t !== null && t > 1e-12 && t < 1 - 1e-12) ts.push(t); }
+    }
+    ts.sort(function (p, q) { return p - q; });
+    var parts = [], u, mid;
+    for (i = 0; i + 1 < ts.length; i++) {
+      if (ts[i + 1] - ts[i] < 1e-12) continue;
+      mid = arc.start + arc.sweep * (ts[i] + ts[i + 1]) / 2;
+      u = c + arc.r * f(mid);
+      if (u < lo - EPS || u > hi + EPS) continue;
+      if (parts.length && parts[parts.length - 1][1] === ts[i]) parts[parts.length - 1][1] = ts[i + 1];
+      else parts.push([ts[i], ts[i + 1]]);
+    }
+    var len = Math.abs(arc.sweep) * arc.r, last = parts.length - 1;
+    if (parts.length) {
+      if (parts[0][0] > 0 && parts[0][0] * len < 0.01 && u0 >= lo - 0.005 && u0 <= hi + 0.005) parts[0][0] = 0;
+      if (parts[last][1] < 1 && (1 - parts[last][1]) * len < 0.01 && u1 >= lo - 0.005 && u1 <= hi + 0.005) parts[last][1] = 1;
+    }
+    return parts.filter(function (p) { return (p[1] - p[0]) * len > 1e-5; });
+  }
+  // The part (0..1) of a straight move that lies between lo and hi on axis a, or null.
+  function clipLine(p0, p1, a, lo, hi) {
+    var u0 = p0[a], d = p1[a] - u0;
+    if (Math.abs(d) < 1e-12) return (u0 >= lo - EPS && u0 <= hi + EPS) ? [0, 1] : null;
+    var ta = (lo - EPS - u0) / d, tb = (hi + EPS - u0) / d, s;
+    if (ta > tb) { s = ta; ta = tb; tb = s; }
+    var t0 = Math.max(0, ta), t1 = Math.min(1, tb);
+    if (t1 <= t0) return null;
+    var len = Math.abs(d) * (t1 - t0);
+    if (len < 1e-5 && (t0 > 0 || t1 < 1)) return null;         // only touches the edge
+    return [t0, t1];
+  }
+  // Short straight pieces for an arc that cannot be kept as an arc.
+  function arcSteps(arc, tol) {
+    var k = 1 - tol / arc.r, step = k > -1 && k < 1 ? 2 * Math.acos(k) : Math.PI / 2;
+    return Math.max(2, Math.min(4000, Math.ceil(Math.abs(arc.sweep) / step)));
+  }
+
+  // ---- Walking through a program ----
+  // Calls h.line(op, st) for lines that do not cut and h.move(seg, st) for moves.
+  // Positions are kept in mm, in the program's own work coordinates; NaN = not known.
+  function walk(text, h) {
+    var lines = String(text).split('\n');
+    var st = { scale: 1, inch: false, abs: true, plane: 17, motion: null, feed: null, s: null, spindle: 0, wcs: null,
+      pos: [NaN, NaN, NaN], section: 0, tools: 0, lineNo: 0, moved: false, lines: lines.length };
+    var i, raw, L;
+    for (i = 0; i < lines.length; i++) {
+      raw = lines[i];
+      if (raw.charAt(raw.length - 1) === '\r') raw = raw.slice(0, -1);
+      st.lineNo = i + 1;
+      L = readLine(raw, st.lineNo);
+      if (!L) { h.line({ text: raw, note: true }, st); continue; }
+      if (L.special) {
+        if (L.special === '$' && /^\$H/.test(L.code)) { st.pos = [NaN, NaN, NaN]; h.line({ text: raw, unk: [true, true, true], absBefore: st.abs }, st); }
+        else h.line({ text: raw, note: true }, st);
+        continue;
+      }
+      if (doLine(raw, L.words, st, h)) break;
+    }
+    return st;
+  }
+  function doLine(raw, words, st, h) {
+    var n = st.lineNo, i, w, key, k;
+    var motionWord = null, g53 = false, home = false, dwell = false, ownAxes = false, end = false, pause = false;
+    var val = {}, txt = {};
+    var op = { text: raw, absBefore: st.abs };
+    var pre = [], post = [];
+    for (i = 0; i < words.length; i++) {
+      w = words[i];
+      if (w.l === 'N') continue;
+      if (w.l === 'G') {
+        key = Math.round(w.v * 10);
+        if (!OK_G[key]) throw fail(badG(key, w.t), n);
+        if (key <= 30) { motionWord = key / 10; continue; }
+        pre.push(w.t);
+        if (key === 40) { dwell = true; op.dwell = true; continue; }
+        op.modal = true;
+        if (key === 170 || key === 180 || key === 190) st.plane = key / 10;
+        else if (key === 200) { st.scale = 25.4; st.inch = true; }
+        else if (key === 210) st.scale = 1;
+        else if (key === 280 || key === 300) home = true;
+        else if (key === 281 || key === 301 || key === 431) ownAxes = true;
+        else if (key === 530) g53 = true;
+        else if (key >= 540 && key <= 593) {
+          if (st.wcs !== null && st.wcs !== key && st.moved) throw fail('the program changes the work coordinate system (' + w.t + '), which is not supported', n);
+          st.wcs = key;
+        }
+        else if (key === 800) st.motion = null;
+        else if (key === 900) { st.abs = true; op.abs = true; }
+        else if (key === 910) { st.abs = false; op.abs = false; }
+      } else if (w.l === 'M') {
+        key = Math.round(w.v);
+        if (key === 98 || key === 99) throw fail('subprograms (M98, M99) are not supported', n);
+        if (key === 0 || key === 1) { pause = true; post.push(w.t); }
+        else if (key === 2 || key === 30) { end = true; post.push(w.t); }
+        else {
+          pre.push(w.t);
+          if (key === 3 || key === 4) { st.spindle = key; op.spin = key; }
+          else if (key === 5) { st.spindle = 0; op.spin = 0; }
+          else if (key === 6) op.m6 = true;
+          else if (key === 7 || key === 8) op.cool = true;
+        }
+      } else if (w.l === 'A' || w.l === 'B' || w.l === 'C' || w.l === 'U' || w.l === 'V' || w.l === 'W') {
+        throw fail('rotary and extra axes (' + w.l + ') are not supported', n);
+      } else {
+        val[w.l] = w.v; txt[w.l] = w.t;
+        if ('XYZIJKRFS'.indexOf(w.l) < 0) pre.push(w.t);
+      }
+    }
+    if (motionWord !== null) st.motion = motionWord;
+    if ('F' in val) st.feed = val.F;
+    if ('S' in val) st.s = val.S;
+    if (op.m6) { st.section++; st.tools++; }
+    var hasXYZ = 'X' in val || 'Y' in val || 'Z' in val;
+    var arcWords = 'I' in val || 'J' in val || 'K' in val || 'R' in val;
+    var isMove = !g53 && !home && !dwell && !ownAxes && (hasXYZ || (arcWords && (st.motion === 2 || st.motion === 3)));
+
+    if (!isMove) {
+      if ('F' in val) op.f = val.F;
+      if ('S' in val) op.s = val.S;
+      if (pause) op.pause = true;
+      if (end) op.end = true;
+      if (g53 || home) {
+        op.unk = ['X' in val, 'Y' in val, 'Z' in val];
+        if (home && !hasXYZ) op.unk = [true, true, true];
+        if (g53) { op.g53 = true; op.mode = motionWord === null ? st.motion : null; }
+        for (k = 0; k < 3; k++) if (op.unk[k]) st.pos[k] = NaN;
+      }
+      if (op.m6) st.pos = [NaN, NaN, NaN];
+      h.line(op, st);
+      return end;
+    }
+
+    if (st.motion === null) throw fail('a move without G0, G1, G2 or G3', n);
+    // Other words on a line that also moves run first, as on the controller. A lone S rides on the move.
+    if (pre.length) {
+      if ('S' in val) { pre.push(txt.S); op.s = val.S; }
+      op.text = pre.join(' ');
+      h.line(op, st);
+      if (op.m6) st.pos = [NaN, NaN, NaN];
+    }
+    var p0 = st.pos, p1 = [p0[0], p0[1], p0[2]];
+    for (k = 0; k < 3; k++) if (AX[k] in val) p1[k] = st.abs ? val[AX[k]] * st.scale : p0[k] + val[AX[k]] * st.scale;
+    var seg = { type: st.motion, p0: p0, p1: p1, lineNo: n, arc: null,
+      xy: ('X' in val || 'Y' in val) && !(same(p0[0], p1[0]) && same(p0[1], p1[1])) };
+    if (seg.type >= 2) {
+      if ('P' in val) throw fail('arcs with several turns (P) are not supported', n);
+      seg.arc = arcGeom(st, p0, p1, val, seg.type === 2, n);
+      seg.xy = true;
+    }
+    st.moved = true;
+    h.move(seg, st);
+    st.pos = p1;
+    if (post.length) { h.line({ text: post.join(' '), pause: pause, end: end, absBefore: st.abs }, st); }
+    return end;
+  }
+
+  // A move that only carries the tool: a rapid, or, in a program that has no rapids at all
+  // (rapids posted as feed moves), a feed move on the program's highest level.
+  function isTravel(seg, an) {
+    if (seg.type === 0) return true;
+    if (seg.type !== 1 || an.rapidXY > 0 || !seg.xy) return false;
+    var z0 = seg.p0[2], z1 = seg.p1[2];
+    return isNum(z0) && isNum(z1) && an.zTop > an.zLow + EPS && z0 >= an.zTop - EPS && z1 >= an.zTop - EPS;
+  }
+
+  // ---- Looking at a program ----
+  function analyze(text) {
+    var an = { lines: 0, inch: false, hasZ: false, zTop: -Infinity, zLow: Infinity, rapidXY: 0, tools: 0,
+      hasCut: false, cutMin: [Infinity, Infinity], cutMax: [-Infinity, -Infinity], zCutMin: Infinity,
+      zCutLevel: -Infinity, zFeedTop: -Infinity, safeZ: null, plungeFrom: null, plungeFeed: null,
+      cutMoves: 0, warnings: [], segs: [] };
+    var st = walk(text, {
+      line: function () {},
+      move: function (seg) {
+        var z0 = seg.p0[2], z1 = seg.p1[2];
+        if (isNum(z0)) { an.hasZ = true; if (z0 > an.zTop) an.zTop = z0; if (z0 < an.zLow) an.zLow = z0; }
+        if (isNum(z1)) { an.hasZ = true; if (z1 > an.zTop) an.zTop = z1; if (z1 < an.zLow) an.zLow = z1; }
+        if (seg.type === 0 && seg.xy) an.rapidXY++;
+      }
+    });
+    an.lines = st.lines; an.inch = st.inch; an.tools = st.tools;
+
+    var levels = {}, plungeFeed = Infinity, anyFeed = Infinity, unknownStart = 0;
+    function grow(x, y) {
+      if (x < an.cutMin[0]) an.cutMin[0] = x; if (x > an.cutMax[0]) an.cutMax[0] = x;
+      if (y < an.cutMin[1]) an.cutMin[1] = y; if (y > an.cutMax[1]) an.cutMax[1] = y;
+    }
+    walk(text, {
+      line: function () {},
+      move: function (seg, s) {
+        var p0 = seg.p0, p1 = seg.p1, z0 = p0[2], z1 = p1[2], known = isNum(p0[0]) && isNum(p0[1]);
+        if (isTravel(seg, an)) {
+          if (seg.xy && isNum(z0) && isNum(z1) && same(z0, z1)) levels[num(z0, 3)] = z0;
+          return;
+        }
+        if (seg.xy && !known) { unknownStart++; if (an.warnings.length < 5) an.warnings.push('Line ' + seg.lineNo + ': a cutting move starts before the position is known. It is left out of the tiles.'); return; }
+        if (!seg.xy && !known) return;                             // up or down before X and Y are known
+        an.hasCut = true; an.cutMoves++;
+        if (isNum(z0) && isNum(z1)) {
+          var low = Math.min(z0, z1);
+          if (low > an.zCutLevel) an.zCutLevel = low;
+          if (low < an.zCutMin) an.zCutMin = low;
+          if (seg.xy && Math.max(z0, z1) > an.zFeedTop) an.zFeedTop = Math.max(z0, z1);
+        }
+        if (isNum(s.feed)) {
+          var f = s.feed * s.scale;
+          if (f < anyFeed) anyFeed = f;
+          if (!seg.xy && isNum(z0) && isNum(z1) && z1 < z0 && f < plungeFeed) plungeFeed = f;
+        }
+        if (seg.arc && seg.arc.lin === 2) {
+          var rx = arcRange(seg.arc, 0, 0, 1, p0[0], p1[0]), ry = arcRange(seg.arc, 1, 0, 1, p0[1], p1[1]);
+          grow(rx[0], ry[0]); grow(rx[1], ry[1]);
+          var steps = Math.max(2, Math.min(90, Math.ceil(Math.abs(seg.arc.sweep) / 0.12))), i, q, prev = p0;
+          for (i = 1; i <= steps; i++) { q = arcPoint(seg.arc, p0, p1, i / steps); an.segs.push(prev[0], prev[1], q[0], q[1]); prev = q; }
+        } else {
+          grow(p0[0], p0[1]); grow(p1[0], p1[1]);
+          if (seg.arc) { var m = arcPoint(seg.arc, p0, p1, 0.5); grow(m[0], m[1]); }
+          if (seg.xy) an.segs.push(p0[0], p0[1], p1[0], p1[1]);
+        }
+      }
+    });
+    if (unknownStart > 5) an.warnings.push((unknownStart - 5) + ' more cutting moves start before the position is known.');
+
+    if (an.hasZ) {
+      var top = -Infinity, k;
+      for (k in levels) if (levels[k] > top) top = levels[k];
+      if (top === -Infinity) top = an.zTop;
+      if (top > an.zCutLevel + EPS) {
+        an.safeZ = top;
+        an.plungeFrom = top;
+        for (k in levels) if (levels[k] > an.zFeedTop + EPS && levels[k] < an.plungeFrom) an.plungeFrom = levels[k];
+      }
+      var pf = plungeFeed < Infinity ? plungeFeed : anyFeed;
+      if (pf < Infinity && pf > 0) an.plungeFeed = Math.round(pf * 100) / 100;
+    }
+    return an;
+  }
+
+  // ---- Settings ----
+  function numberOr(v, fallback) {
+    if (v === null || v === undefined || v === '') return fallback;
+    v = typeof v === 'number' ? v : parseFloat(v);
+    return isFinite(v) ? v : fallback;
+  }
+  // Saved settings from any version, checked and filled in. null = work it out from the program.
+  function normalizeSettings(saved) {
+    var s = saved && typeof saved === 'object' ? saved : {};
+    return {
+      axis: s.axis === 'x' ? 'x' : 'y',
+      tileLength: numberOr(s.tileLength, null),
+      overlap: Math.max(0, numberOr(s.overlap, 0)),
+      safeZ: numberOr(s.safeZ, null),
+      plungeFrom: numberOr(s.plungeFrom, null),
+      plungeFeed: numberOr(s.plungeFeed, null),
+      skipUnusedTools: s.skipUnusedTools !== false,
+      marks: s.marks === true,
+      markA: numberOr(s.markA, null),
+      markB: numberOr(s.markB, null),
+      markZ: numberOr(s.markZ, null)
+    };
+  }
+
+  // ---- Planning the tiles ----
+  // opts.laser: the controller is in laser mode ($32 = 1): no Z moves, dwells or marks are added.
+  function plan(an, settings, opts) {
+    var s = normalizeSettings(settings);
+    opts = opts || {};
+    var pl = { ok: false, errors: [], warnings: [], axis: s.axis === 'x' ? 0 : 1, n: 0, length: s.tileLength, overlap: s.overlap, step: 0,
+      tiles: [], safeZ: null, plungeFrom: null, plungeFeed: null, marks: false, markZ: null, laser: !!opts.laser,
+      skipUnusedTools: s.skipUnusedTools, sections: null };
+    var a = pl.axis, name = AX[a];
+    if (!an.hasCut) { pl.errors.push('The program has no cutting moves.'); return pl; }
+    if (!isNum(s.tileLength) || s.tileLength < 10) { pl.errors.push('Enter a tile length of at least 10 mm.'); return pl; }
+    if (s.overlap > s.tileLength / 2) { pl.errors.push('The overlap cannot be more than half the tile length.'); return pl; }
+    var lo = an.cutMin[a], hi = an.cutMax[a], extent = hi - lo;
+    pl.step = s.tileLength - s.overlap;
+    pl.n = extent <= s.tileLength + EPS ? 1 : Math.ceil((extent - s.tileLength) / pl.step - 1e-9) + 1;
+    if (pl.n > MAX_TILES) { pl.errors.push('That would be ' + pl.n + ' tiles. The most is ' + MAX_TILES + '; use a longer tile.'); return pl; }
+    pl.start = lo; pl.end = hi;
+
+    if (an.hasZ && !pl.laser) {
+      pl.safeZ = s.safeZ !== null ? s.safeZ : an.safeZ;
+      if (pl.safeZ === null) pl.errors.push('The program never lifts the tool clear of its cuts, so a safe height cannot be read from it. Enter the safe height.');
+      else if (pl.safeZ <= an.zCutLevel + EPS) pl.errors.push('The safe height must be above the highest cut in the program (Z ' + num(an.zCutLevel, 3) + ' mm).');
+      else if (an.safeZ !== null && pl.safeZ < an.safeZ - EPS) pl.warnings.push('The safe height is lower than the height the program itself travels at (Z ' + num(an.safeZ, 3) + ' mm).');
+      pl.plungeFrom = s.plungeFrom !== null ? s.plungeFrom : an.plungeFrom;
+      if (pl.safeZ !== null) {
+        if (pl.plungeFrom === null || pl.plungeFrom > pl.safeZ) pl.plungeFrom = pl.safeZ;
+        if (s.plungeFrom !== null && s.plungeFrom <= an.zCutLevel + EPS) pl.errors.push('"Rapid down to" must be above the highest cut in the program (Z ' + num(an.zCutLevel, 3) + ' mm).');
+        else if (s.plungeFrom !== null && an.plungeFrom !== null && s.plungeFrom < an.plungeFrom - EPS) pl.warnings.push('"Rapid down to" is lower than the lowest height the program itself travels at (Z ' + num(an.plungeFrom, 3) + ' mm). The tool will come down fast to that height at every tile edge.');
+      }
+      pl.plungeFeed = s.plungeFeed !== null ? s.plungeFeed : an.plungeFeed;
+      if (!isNum(pl.plungeFeed) || pl.plungeFeed <= 0) pl.errors.push('Enter a plunge feed.');
+    }
+
+    var k, t;
+    for (k = 0; k < pl.n; k++) pl.tiles.push({ index: k, lo: lo + k * pl.step, hi: lo + k * pl.step + s.tileLength, shift: k * pl.step, marks: [], arrive: [], empty: false });
+
+    if (s.marks && pl.n > 1) {
+      if (pl.laser) pl.errors.push('Registration marks are not made in laser mode.');
+      else if (!an.hasZ) pl.errors.push('Registration marks need a program with Z moves.');
+      else if (!isNum(s.markA) || !isNum(s.markB)) pl.errors.push('Enter where the two registration marks go across the material.');
+      else if (Math.abs(s.markA - s.markB) < 1) pl.errors.push('The two registration marks must be in different places.');
+      else if (!isNum(s.markZ)) pl.errors.push('Enter the Z height of the bottom of the registration marks.');
+      else if (s.markZ < an.zCutMin - EPS) pl.errors.push('The registration marks cannot be deeper than the deepest cut in the program (Z ' + num(an.zCutMin, 3) + ' mm).');
+      else if (pl.plungeFrom !== null && s.markZ >= pl.plungeFrom - EPS) pl.errors.push('The bottom of the registration marks must be below the "Rapid down to" height.');
+      else {
+        pl.marks = true; pl.markZ = s.markZ;
+        for (k = 1; k < pl.n; k++) {
+          var u = lo + k * pl.step + s.overlap / 2;              // on the line where tile k starts
+          [s.markA, s.markB].forEach(function (cross) {
+            var p = a === 0 ? [u, cross] : [cross, u];
+            pl.tiles[k - 1].marks.push(p);
+            t = [p[0], p[1]]; t[a] -= k * pl.step;
+            pl.tiles[k].arrive.push(t);
+          });
+        }
+      }
+    }
+    pl.ok = pl.errors.length === 0;
+    pl.axisName = name;
+    return pl;
+  }
+
+  // Which tool sections cut something in which tile (a section starts at each M6).
+  function scan(text, an, pl) {
+    var a = pl.axis, n = pl.n, sections = [], k;
+    for (k = 0; k < n; k++) sections.push({});
+    function tilesFor(lo, hi, fn) {
+      var first = Math.max(0, Math.floor((lo - pl.start - pl.length - EPS) / pl.step)), i;
+      for (i = first; i < n && pl.tiles[i].lo <= hi + EPS; i++) if (pl.tiles[i].hi >= lo - EPS) fn(i);
+    }
+    walk(text, {
+      line: function () {},
+      move: function (seg, st) {
+        if (isTravel(seg, an)) return;
+        var p0 = seg.p0, p1 = seg.p1;
+        if (!isNum(p0[0]) || !isNum(p0[1])) return;
+        if (seg.arc && seg.arc.lin === 2) {
+          var r = arcRange(seg.arc, a, 0, 1, p0[a], p1[a]);
+          tilesFor(r[0], r[1], function (i) { if (!sections[i][st.section] && clipArc(seg.arc, a, pl.tiles[i].lo, pl.tiles[i].hi, p0[a], p1[a]).length) sections[i][st.section] = true; });
+        } else if (seg.arc) {
+          var m = arcPoint(seg.arc, p0, p1, 0.5);                 // a vertical arc: its ends and middle are close enough here
+          tilesFor(Math.min(p0[a], p1[a], m[a]), Math.max(p0[a], p1[a], m[a]), function (i) { sections[i][st.section] = true; });
+        } else {
+          tilesFor(Math.min(p0[a], p1[a]), Math.max(p0[a], p1[a]), function (i) { if (!sections[i][st.section] && clipLine(p0, p1, a, pl.tiles[i].lo, pl.tiles[i].hi)) sections[i][st.section] = true; });
+        }
+      }
+    });
+    pl.sections = sections;
+    for (k = 0; k < n; k++) { pl.tiles[k].empty = true; for (var key in sections[k]) { pl.tiles[k].empty = false; break; } }
+    return pl;
+  }
+
+  // ---- Writing one tile ----
+  function generate(text, an, pl, k) {
+    if (!pl.ok) throw fail('The settings are not complete.');
+    if (!pl.sections) scan(text, an, pl);
+    var tile = pl.tiles[k], a = pl.axis, lo = tile.lo, hi = tile.hi, shift = tile.shift;
+    var keep = pl.skipUnusedTools ? pl.sections[k] : null;
+    var out = [], tool = [NaN, NaN, NaN], cur = null, muted = keep ? !keep[0] : false;
+    var o = { feed: null, s: null, spindle: 0, abs: true };
+    var marksLeft = tile.marks.length ? tile.marks : null;
+    var stats = { lines: 0, jumps: 0, cutLength: 0, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], toolChanges: 0, skippedTools: 0, marks: 0 };
+    var zCtl = isNum(pl.safeZ);                                  // false: a program without Z, or laser mode
+    var away = false;                                            // the program has gone where this tile does not: lift before anything else happens
+
+    function fmt(mm) { return num(mm / cur.scale, cur.scale === 1 ? 4 : 5); }
+    function local(p, i) { return i === a ? p[i] - shift : p[i]; }
+    function words(p) {
+      var s = '', i;
+      for (i = 0; i < 3; i++) if (isNum(p[i]) && !same(p[i], tool[i])) s += ' ' + AX[i] + fmt(local(p, i));
+      return s;
+    }
+    function track(p) {
+      var i, v;
+      for (i = 0; i < 3; i++) {
+        if (!isNum(p[i])) continue;
+        tool[i] = p[i]; v = local(p, i); away = false;
+        if (v < stats.min[i]) stats.min[i] = v;
+        if (v > stats.max[i]) stats.max[i] = v;
+      }
+      if (isNum(p[a]) && (p[a] < lo - 0.01 || p[a] > hi + 0.01)) throw fail('Internal error: a move left the tile. The tile was not made.', cur.lineNo);
+    }
+    function gen(line) { if (!o.abs) { out.push('G90'); o.abs = true; } out.push(line); }
+    function tailS() { if (isNum(cur.s) && o.s !== cur.s) { o.s = cur.s; return ' S' + num(cur.s, 3); } return ''; }
+    function tailF() { if (isNum(cur.feed) && o.feed !== cur.feed) { o.feed = cur.feed; return ' F' + num(cur.feed, 3); } return ''; }
+    function rapid(p) { var w = words(p); if (!w) return; gen('G0' + w + tailS()); track(p); }
+    function plunge(z) {
+      var f = Math.round(pl.plungeFeed / cur.scale * 1000) / 1000;
+      gen('G1 Z' + fmt(z) + ' F' + num(f, 3) + tailS());
+      o.feed = f; track([NaN, NaN, z]);
+    }
+    // The program carries on somewhere this tile does not go. The tool is lifted before the next
+    // line of the tile, unless the program comes straight back to where the tool is waiting.
+    function leave() { away = true; }
+    function lift() {
+      if (!away) return;
+      away = false;
+      if (zCtl && isNum(tool[2]) && tool[2] < pl.safeZ - EPS) rapid([NaN, NaN, pl.safeZ]);
+    }
+    function nearTool(q) {
+      if (!isNum(q[0]) || !isNum(q[1]) || !isNum(tool[0]) || !isNum(tool[1])) return false;
+      if (Math.abs(q[0] - tool[0]) > 0.02 || Math.abs(q[1] - tool[1]) > 0.02) return false;
+      return isNum(q[2]) ? isNum(tool[2]) && Math.abs(q[2] - tool[2]) < 0.02 : !isNum(tool[2]);
+    }
+    // Bring the tool to a point of the program: travel at the safe height, rapid down to the
+    // "rapid down to" height, then feed down.
+    function syncTo(q) {
+      if (away && nearTool(q)) { away = false; straight(1, q); return; }   // a hair's breadth away: no lift
+      lift();
+      if ((isNum(q[0]) && !same(q[0], tool[0])) || (isNum(q[1]) && !same(q[1], tool[1]))) {
+        if (zCtl && isNum(tool[2]) && tool[2] < pl.safeZ - EPS) rapid([NaN, NaN, pl.safeZ]);
+        rapid([q[0], q[1], NaN]); stats.jumps++;
+      }
+      var z = q[2];
+      if (!isNum(z) || same(z, tool[2])) return;
+      if (!zCtl || (isNum(tool[2]) && tool[2] < z)) { rapid([NaN, NaN, z]); return; }
+      var stop = Math.max(z, pl.plungeFrom);
+      if (!isNum(tool[2]) || tool[2] > stop + EPS) rapid([NaN, NaN, stop]);
+      if (z < stop - EPS) plunge(z);
+    }
+    function atTool(p) {
+      if (away && nearTool(p)) return true;
+      for (var i = 0; i < 3; i++) if (isNum(p[i]) ? !same(p[i], tool[i]) : isNum(tool[i])) return false;
+      return true;
+    }
+    function inside(u) { return u >= lo - EPS && u <= hi + EPS; }
+    function dist(p, q) {
+      var d = 0, i;
+      for (i = 0; i < 3; i++) if (isNum(p[i]) && isNum(q[i])) d += (p[i] - q[i]) * (p[i] - q[i]);
+      return Math.sqrt(d);
+    }
+    function straight(type, q1) {
+      var w = words(q1);
+      if (!w) return;
+      if (type === 1) stats.cutLength += dist(tool, q1);
+      gen('G' + type + w + (type === 1 ? tailF() : '') + tailS());
+      track(q1);
+    }
+    function arcPiece(seg, t0, t1, q0, q1) {
+      var arc = seg.arc, part = t0 > 0 || t1 < 1, ang = Math.abs(arc.sweep) * (t1 - t0);
+      var sameEnd = fmt(local(q0, 0)) === fmt(local(q1, 0)) && fmt(local(q0, 1)) === fmt(local(q1, 1));
+      // A piece too short or too flat to be an arc: the controller would take it for a full circle.
+      if ((sameEnd && ang < Math.PI) || (part && arc.r * (1 - Math.cos(Math.min(ang, Math.PI) / 2)) < 5e-4)) { straight(1, q1); return; }
+      var line = 'G' + seg.type + ' X' + fmt(local(q1, 0)) + ' Y' + fmt(local(q1, 1));
+      if (isNum(q1[2]) && !same(q1[2], tool[2])) line += ' Z' + fmt(q1[2]);
+      line += ' I' + fmt(arc.c0 - q0[0]) + ' J' + fmt(arc.c1 - q0[1]) + tailF() + tailS();
+      var rx = arcRange(arc, 0, t0, t1, q0[0], q1[0]), ry = arcRange(arc, 1, t0, t1, q0[1], q1[1]);
+      stats.cutLength += arc.r * ang;
+      gen(line);
+      track([rx[0], ry[0], NaN]); track([rx[1], ry[1], NaN]); track(q1);
+    }
+    function needZ(q, lineNo) { if (q[2] === undefined) throw fail('Z is not known at the start of a cutting move that crosses a tile edge', lineNo); }
+    function cutMarks(list) {
+      var i, m;
+      for (i = 0; i < list.length; i++) {
+        m = list[i];
+        if (!isNum(tool[2]) || tool[2] < pl.safeZ - EPS) rapid([NaN, NaN, pl.safeZ]);
+        rapid([m[0], m[1], NaN]);
+        rapid([NaN, NaN, Math.max(pl.markZ, pl.plungeFrom)]);
+        plunge(pl.markZ);
+        rapid([NaN, NaN, pl.safeZ]);
+        stats.marks++;
+      }
+    }
+    function beforeCut() {
+      // A spindle start that was left out with a tool this tile does not use is put back.
+      if (cur.spindle && o.spindle !== cur.spindle) {
+        lift();
+        out.push('M' + cur.spindle + (isNum(cur.s) ? ' S' + num(cur.s, 3) : ''));
+        o.spindle = cur.spindle; if (isNum(cur.s)) o.s = cur.s;
+        if (!pl.laser) out.push('G4 P' + SPINUP_SECONDS);
+      }
+      if (marksLeft) { var m = marksLeft; marksLeft = null; lift(); cutMarks(m); }
+    }
+    function cutLine(seg, p0, p1) {
+      var part = clipLine(p0, p1, a, lo, hi);
+      if (!part) { leave(); return; }
+      var q0 = linePoint(p0, p1, part[0]), q1 = linePoint(p0, p1, part[1]);
+      needZ(q0, seg.lineNo); needZ(q1, seg.lineNo);
+      beforeCut(); syncTo(q0); straight(1, q1);
+      if (part[1] < 1) leave();
+    }
+
+    out.push('(Tiling: tile ' + (k + 1) + ' of ' + pl.n + ' along ' + AX[a] + ')');
+    out.push('(Program ' + AX[a] + ' ' + num(lo, 3) + ' to ' + num(Math.min(hi, pl.end), 3) + ' mm' + (k ? ', moved by ' + num(-shift, 3) + ' mm' : '') + ')');
+    if (k) out.push('(Before this tile the material is moved ' + num(pl.step, 3) + ' mm towards ' + AX[a] + ' minus)');
+
+    walk(text, {
+      line: function (op, st) {
+        cur = st;
+        if (op.m6) { muted = keep ? !keep[st.section] : false; if (muted) stats.skippedTools++; else stats.toolChanges++; }
+        if (op.note) { out.push(op.text); return; }
+        if (muted && !op.modal && (op.m6 || op.spin > 0 || op.cool || op.dwell || op.pause)) return;
+        var t = op.text;
+        lift();
+        if (op.unk && o.abs !== op.absBefore) { out.push(op.absBefore ? 'G90' : 'G91'); o.abs = op.absBefore; }
+        if (op.g53 && (op.mode === 0 || op.mode === 1)) t = 'G' + op.mode + ' ' + t.replace(/^\s+/, '');
+        out.push(t);
+        if (op.abs !== undefined) o.abs = op.abs;
+        if (op.f !== undefined) o.feed = op.f;
+        if (op.s !== undefined) o.s = op.s;
+        if (op.spin !== undefined) o.spindle = op.spin;
+        var i;
+        if (op.unk) for (i = 0; i < 3; i++) if (op.unk[i]) tool[i] = NaN;
+        if (op.m6) tool = [NaN, NaN, NaN];
+      },
+      move: function (seg, st) {
+        cur = st;
+        var p0 = seg.p0, p1 = seg.p1, travel = isTravel(seg, an), known = isNum(p0[0]) && isNum(p0[1]);
+        if (!known) {
+          // Before X and Y are known (program start, after a tool change or a machine move) the tool
+          // only follows straight up and down, and only while it is where the program left it.
+          // This also holds for a tool the tile does not use: the lift at the start of a program is kept.
+          if (!seg.xy && !isNum(tool[0]) && !isNum(tool[1])) straight(seg.type, p1); else leave();
+          return;
+        }
+        if (muted) { leave(); return; }
+        if (travel) {
+          if (atTool(p0) && inside(p0[a]) && inside(p1[a])) { syncTo(p0); straight(seg.type, p1); } else leave();
+          return;
+        }
+        if (!seg.xy) {                                           // a plunge, or a feed move straight up
+          if (!inside(p0[a])) { leave(); return; }
+          if (!atTool(p0) && !(isNum(p1[2]) && (!isNum(p0[2]) || p1[2] < p0[2]))) { leave(); return; }   // only a plunge is worth going there for
+          beforeCut(); syncTo(p0); straight(1, p1);
+          return;
+        }
+        if (!seg.arc) { cutLine(seg, p0, p1); return; }
+        var arc = seg.arc, i, q0, q1;
+        if (arc.lin !== 2) {                                     // an arc in a vertical plane: short straight moves
+          var steps = arcSteps(arc, ARC_TOL), prev = p0;
+          for (i = 1; i <= steps; i++) { q1 = arcPoint(arc, p0, p1, i / steps); needZ(q1, seg.lineNo); cutLine(seg, prev, q1); prev = q1; }
+          return;
+        }
+        var parts = clipArc(arc, a, lo, hi, p0[a], p1[a]);
+        if (!parts.length) { leave(); return; }
+        for (i = 0; i < parts.length; i++) {
+          q0 = arcPoint(arc, p0, p1, parts[i][0]); q1 = arcPoint(arc, p0, p1, parts[i][1]);
+          needZ(q0, seg.lineNo); needZ(q1, seg.lineNo);
+          beforeCut(); syncTo(q0); arcPiece(seg, parts[i][0], parts[i][1], q0, q1);
+          if (parts[i][1] < 1) leave();
+        }
+      }
+    });
+    if (cur) lift();
+    stats.lines = out.length;
+    stats.empty = tile.empty;
+    return { gcode: out.join('\n') + '\n', stats: stats };
+  }
+
+  // "sign.nc" -> "sign_tile2of3.nc"
+  function tileName(filename, k, n) {
+    var base = String(filename || 'program').replace(/^.*[\\/]/, '').replace(/_tile\d+of\d+(?=\.[^.]*$|$)/, '');
+    var dot = base.lastIndexOf('.');
+    var ext = dot > 0 ? base.slice(dot) : '.nc';
+    if (dot > 0) base = base.slice(0, dot);
+    return base + '_tile' + (k + 1) + 'of' + n + ext;
+  }
+
+  // ---- Does a tile fit the machine with the current work zero? ----
+  function settingNumber(map, id) {
+    if (!map || typeof map !== 'object') return null;
+    var e = map[id] !== undefined ? map[id] : map['$' + id];
+    if (e && typeof e === 'object') e = e.value;
+    if (e === undefined || e === null || e === '') return null;
+    e = parseFloat(e);
+    return isFinite(e) ? e : null;
+  }
+  // What the window needs from GET /api/firmware ({ settings: { "130": { value: "855" }, ... } }).
+  function parseFirmware(fw) {
+    var map = fw && fw.settings;
+    var lx = settingNumber(map, '130'), ly = settingNumber(map, '131'), dir = settingNumber(map, '23'), homing = settingNumber(map, '22'), laser = settingNumber(map, '32');
+    var originSet = homing !== null && (Math.round(homing) & 1) && (Math.round(homing) & 8);
+    return {
+      loaded: !!map,
+      travel: [lx !== null && lx > 0 ? lx : null, ly !== null && ly > 0 ? ly : null],
+      // Machine range of each axis, when homing sets the machine origin: [low, high].
+      range: [0, 1].map(function (i) {
+        var len = i === 0 ? lx : ly;
+        if (!originSet || dir === null || len === null || !(len > 0)) return null;
+        return (Math.round(dir) & (1 << i)) ? [0, len] : [-len, 0];
+      }),
+      laser: laser !== null && Math.round(laser) === 1
+    };
+  }
+  // "1.5,2,3" or [1.5,2,3] -> [1.5, 2, 3], or null.
+  function vec(v) {
+    if (typeof v === 'string') v = v.split(',').map(Number);
+    if (!v || typeof v !== 'object') return null;
+    if (!Array.isArray(v)) v = [v.x, v.y, v.z];
+    return isNum(v[0]) && isNum(v[1]) ? [v[0], v[1], isNum(v[2]) ? v[2] : 0] : null;
+  }
+  // Problems, in words, with running a tile whose moves span min..max (work coordinates)
+  // on a machine with these ranges and this work offset. An empty list: it fits, or it cannot be told.
+  function travelProblems(min, max, wco, ranges) {
+    var out = [], i, lowBy, highBy;
+    if (!wco || !ranges) return out;
+    for (i = 0; i < 2; i++) {
+      if (!ranges[i] || !isNum(min[i]) || !isNum(max[i]) || !isNum(wco[i])) continue;
+      lowBy = ranges[i][0] - (min[i] + wco[i]); highBy = (max[i] + wco[i]) - ranges[i][1];
+      if (lowBy > 0.01) out.push(AX[i] + ' goes ' + num(lowBy, 1) + ' mm past the low end of the travel');
+      if (highBy > 0.01) out.push(AX[i] + ' goes ' + num(highBy, 1) + ' mm past the high end of the travel');
+    }
+    return out;
+  }
+
+  return { analyze: analyze, plan: plan, scan: scan, generate: generate, normalizeSettings: normalizeSettings, tileName: tileName,
+    parseFirmware: parseFirmware, vec: vec, travelProblems: travelProblems, walk: walk, num: num, MAX_TILES: MAX_TILES };
+})();
+/* TL-CORE-END */
+
+(function () {
+  var PLUGIN_ID = 'community.tiling';
+  var SERVER_PORT = '__SERVER_PORT__';
+  var API_BASE = (window.location && /^https?:/.test(window.location.origin)) ? window.location.origin : ('http://localhost:' + SERVER_PORT);
+  var COLORS = ['#4a90e2', '#f5a623', '#43a047', '#ab47bc', '#26a69a', '#ef5350'];
+  var num = TL.num;
+
+  var root = document.getElementById('tl-root');
+  function $(id) { return document.getElementById(id); }
+  function show(el, on) { el.hidden = !on; }
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function listHtml(items) { return '<ul>' + items.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>'; }
+
+  // ---- ncSender API ----
+  function getJson(path) {
+    return fetch(API_BASE + path, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error(path + ' answered ' + r.status);
+      return r.json();
+    });
+  }
+  function send(method, path, body) {
+    return fetch(API_BASE + path, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok || (j && (j.success === false || j.error))) {
+          var e = j && (j.error && j.error.message || j.error || j.message);
+          throw new Error(typeof e === 'string' && e ? e : 'ncSender answered ' + r.status);
+        }
+        return j;
+      });
+    });
+  }
+  function jobBusy(state) {
+    var j = state && state.jobLoaded, st = j && j.status;
+    return st === 'running' || st === 'paused';
+  }
+  function machineStatus(state) { var m = state && state.machineState; return m && m.status; }
+
+  // ---- State ----
+  var saved = {};          // plugin settings as stored (settings + session)
+  var settings = TL.normalizeSettings(null);
+  var session = null;      // the tiles made last time
+  var fw = TL.parseFirmware(null);
+  var serverState = null;
+  var program = null;      // { name, path, temporary, text }
+  var an = null, plan = null;
+  var busy = false;
+  var closed = false;
+
+  function closeWindow() { window.postMessage({ type: 'close-plugin-dialog' }, '*'); }
+  $('tl-close-1').addEventListener('click', closeWindow);
+  $('tl-close-2').addEventListener('click', closeWindow);
+
+  function fatal(message) {
+    show($('tl-wait'), false); show($('tl-setup'), false); show($('tl-run'), false);
+    $('tl-problem').textContent = message; show($('tl-problem'), true);
+  }
+
+  // A session saved by this or an earlier version, or null when it is not usable.
+  function readSession(s) {
+    if (!s || typeof s !== 'object' || !Array.isArray(s.tiles) || !s.tiles.length || typeof s.source !== 'string') return null;
+    var ok = s.tiles.every(function (t) { return t && typeof t === 'object' && (t.empty || typeof t.path === 'string'); });
+    if (!ok || !(s.step > 0) || (s.axis !== 0 && s.axis !== 1)) return null;
+    return s;
+  }
+  function baseName(p) { return String(p || '').replace(/^.*[\\/]/, ''); }
+  function sessionTileIndex(name) {
+    if (!session || !name) return -1;
+    for (var i = 0; i < session.tiles.length; i++) if (!session.tiles[i].empty && baseName(session.tiles[i].path) === baseName(name)) return i;
+    return -1;
+  }
+
+  // ---- Opening ----
+  function start() {
+    Promise.all([
+      getJson('/api/server-state'),
+      getJson('/api/plugins/' + PLUGIN_ID + '/settings').catch(function () { return {}; }),
+      getJson('/api/firmware').catch(function () { return null; })
+    ]).then(function (r) {
+      if (closed) return;
+      serverState = r[0]; saved = r[1] && typeof r[1] === 'object' ? r[1] : {};
+      settings = TL.normalizeSettings(saved);
+      session = readSession(saved.session);
+      fw = TL.parseFirmware(r[2]);
+      var job = serverState && serverState.jobLoaded;
+      var loaded = job && job.filename;
+      if (session && (sessionTileIndex(loaded) >= 0 || !loaded)) { showRun(); return; }
+      if (!loaded) { fatal('No program is loaded. Load the long program first, then open Tiling again.'); return; }
+      return readProgram(job).then(function (p) { program = p; showSetup(); });
+    }).catch(function (e) {
+      fatal("ncSender couldn't be reached (" + (e && e.message || e) + '). Close this window and try again.');
+    });
+  }
+  // The program as it is stored, before other plugins changed it; else what is loaded now.
+  function readProgram(job) {
+    var name = job.filename, path = job.sourceFile, temporary = !!job.isTemporary;
+    function current() {
+      return fetch(API_BASE + '/api/gcode-files/current/download', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('the loaded program could not be read');
+        return r.text();
+      }).then(function (text) { return { name: name, path: null, temporary: true, text: text }; });
+    }
+    if (temporary || !path) return current();
+    return getJson('/api/gcode-files/file?path=' + encodeURIComponent(path)).then(function (j) {
+      var text = j && (j.content != null ? j.content : j.Content);
+      if (typeof text !== 'string') throw new Error('no content');
+      return { name: name, path: path, temporary: false, text: text };
+    }).catch(current);
+  }
+
+  // ---- Setup view ----
+  var inputs = { length: $('tl-length'), overlap: $('tl-overlap'), safe: $('tl-safe'), from: $('tl-from'), feed: $('tl-feed'), a: $('tl-mark-a'), b: $('tl-mark-b'), z: $('tl-mark-z') };
+  function field(el) {
+    var t = String(el.value).trim().replace(',', '.');
+    if (t === '') return null;
+    return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? parseFloat(t) : NaN;
+  }
+  function setField(el, v) { el.value = v === null || v === undefined ? '' : num(v, 3); }
+
+  function showSetup() {
+    show($('tl-wait'), true); show($('tl-run'), false); show($('tl-problem'), false);
+    $('tl-file').textContent = program.name;
+    setTimeout(function () {
+      if (closed) return;
+      try { an = TL.analyze(program.text); }
+      catch (e) { fatal(e && e.tiling ? 'This program cannot be tiled. ' + e.message + '.' : 'The program could not be read: ' + (e && e.message || e)); return; }
+      if (!an.hasCut) { fatal('The loaded program has no cutting moves.'); return; }
+      show($('tl-wait'), false); show($('tl-setup'), true);
+      show($('tl-resume'), !!session);
+      $('tl-meta').textContent = num(an.cutMax[0] - an.cutMin[0], 1) + ' × ' + num(an.cutMax[1] - an.cutMin[1], 1) + ' mm · ' + an.lines + ' lines' + (an.inch ? ' · the program is in inches; sizes here are in mm' : '');
+      fillSetup();
+      refresh();
+    }, 30);
+  }
+  function defaultLength(axis) {
+    var travel = fw.travel[axis === 'x' ? 0 : 1];
+    return travel ? Math.max(50, Math.floor((travel - 20) / 10) * 10) : 600;
+  }
+  function fillSetup() {
+    if (settings.tileLength === null) settings.tileLength = defaultLength(settings.axis);
+    setField(inputs.length, settings.tileLength); setField(inputs.overlap, settings.overlap);
+    setField(inputs.safe, settings.safeZ); setField(inputs.from, settings.plungeFrom); setField(inputs.feed, settings.plungeFeed);
+    setField(inputs.a, settings.markA); setField(inputs.b, settings.markB); setField(inputs.z, settings.markZ);
+    $('tl-skip').checked = settings.skipUnusedTools;
+    $('tl-align-marks').checked = settings.marks; $('tl-align-move').checked = !settings.marks;
+    inputs.safe.placeholder = an.safeZ === null ? '' : num(an.safeZ, 3);
+    inputs.from.placeholder = an.plungeFrom === null ? '' : num(an.plungeFrom, 3);
+    inputs.feed.placeholder = an.plungeFeed === null ? '' : num(an.plungeFeed, 1);
+    show($('tl-heights-card'), an.hasZ && !fw.laser);
+    if (an.hasZ && !fw.laser && an.safeZ === null) $('tl-heights').open = true;
+  }
+  function readSetup() {
+    var bad = [];
+    function take(el, label, key, min) {
+      var v = field(el);
+      if (v !== v || (v !== null && min !== undefined && v < min)) { bad.push(label + ' is not a number that can be used.'); return; }
+      settings[key] = v;
+    }
+    take(inputs.length, 'Tile length', 'tileLength', 0);
+    take(inputs.overlap, 'Overlap', 'overlap', 0);
+    if (settings.overlap === null) settings.overlap = 0;
+    take(inputs.safe, 'Safe height', 'safeZ'); take(inputs.from, '"Rapid down to"', 'plungeFrom'); take(inputs.feed, 'Plunge feed', 'plungeFeed', 0.001);
+    settings.skipUnusedTools = $('tl-skip').checked;
+    settings.marks = $('tl-align-marks').checked;
+    if (settings.marks) { take(inputs.a, 'Mark A', 'markA'); take(inputs.b, 'Mark B', 'markB'); take(inputs.z, 'The bottom of the marks', 'markZ'); }
+    return bad;
+  }
+  function refresh() {
+    if (!an) return;
+    var cross = settings.axis === 'x' ? 'Y' : 'X', along = settings.axis === 'x' ? 'X' : 'Y';
+    $('tl-axis-x').className = settings.axis === 'x' ? 'on' : ''; $('tl-axis-y').className = settings.axis === 'y' ? 'on' : '';
+    $('tl-axis-x').setAttribute('aria-pressed', settings.axis === 'x'); $('tl-axis-y').setAttribute('aria-pressed', settings.axis === 'y');
+    $('tl-mark-a-label').textContent = 'Mark A at ' + cross; $('tl-mark-b-label').textContent = 'Mark B at ' + cross;
+    var travel = fw.travel[settings.axis === 'x' ? 0 : 1];
+    $('tl-length-hint').textContent = 'How far the machine cuts along ' + along + ' in one go.' + (travel ? ' Your ' + along + ' travel is ' + num(travel, 1) + ' mm.' : '');
+    show($('tl-marks'), $('tl-align-marks').checked);
+    if ($('tl-align-marks').checked) {
+      var ci = settings.axis === 'x' ? 1 : 0;
+      if (inputs.a.value.trim() === '' && inputs.b.value.trim() === '') { setField(inputs.a, an.cutMin[ci]); setField(inputs.b, an.cutMax[ci]); }
+    }
+    var bad = readSetup();
+    plan = bad.length ? null : TL.plan(an, settings, { laser: fw.laser });
+    var errors = bad.concat(plan ? plan.errors : []);
+    var warnings = (plan ? plan.warnings : []).concat(an.warnings);
+    if (plan && plan.ok && plan.n === 1) warnings.unshift('The whole job fits in one tile of this length, so there is nothing to split.');
+    // (a very long program is only gone through again when the tiles are made)
+    if (plan && plan.ok && plan.n > 1 && an.lines <= 60000) {
+      try { TL.scan(program.text, an, plan); } catch (e) { errors.push(e.message); plan.ok = false; }
+    }
+    var ok = !!(plan && plan.ok && errors.length === 0);
+    show($('tl-errors'), errors.length > 0); $('tl-errors').innerHTML = listHtml(errors);
+    show($('tl-warnings'), warnings.length > 0); $('tl-warnings').innerHTML = listHtml(warnings);
+    var list = '';
+    if (ok) {
+      $('tl-summary').textContent = plan.n === 1 ? 'One tile' : plan.n + ' tiles along ' + along + ', the material moves ' + num(plan.step, 3) + ' mm between tiles';
+      plan.tiles.forEach(function (t, k) {
+        var hi = Math.min(t.hi, plan.end);
+        list += '<li><span class="tl-swatch" style="background:' + COLORS[k % COLORS.length] + '"></span><span>Tile ' + (k + 1) + ': ' + along + ' ' + num(t.lo, 1) + ' to ' + num(hi, 1) + ' mm' + (t.empty ? ' · nothing to cut here' : '') + '</span></li>';
+      });
+    } else $('tl-summary').textContent = '';
+    $('tl-tile-list').innerHTML = list;
+    $('tl-create').disabled = !ok || plan.n < 2 || busy;
+    $('tl-create').textContent = ok && plan.n > 1 ? 'Create ' + plan.n + ' tiles' : 'Create tiles';
+    draw(ok ? plan : null);
+  }
+  // Top view. The tiling axis runs left to right.
+  function draw(pl) {
+    var cv = $('tl-canvas'), g = cv.getContext && cv.getContext('2d');
+    if (!g) return;
+    var W = cv.width, H = cv.height, pad = 48, a = settings.axis === 'x' ? 0 : 1, c = 1 - a;
+    var css = getComputedStyle(root), ink = css.getPropertyValue('--color-text-primary') || '#333', soft = css.getPropertyValue('--color-text-secondary') || '#777';
+    g.clearRect(0, 0, W, H);
+    var u0 = an.cutMin[a], u1 = an.cutMax[a], v0 = an.cutMin[c], v1 = an.cutMax[c];
+    var su = (W - 2 * pad) / Math.max(1e-6, u1 - u0), sv = (H - 2 * pad) / Math.max(1e-6, v1 - v0), s = Math.min(su, sv);
+    var ox = pad + (W - 2 * pad - (u1 - u0) * s) / 2, oy = pad + (H - 2 * pad - (v1 - v0) * s) / 2;
+    function X(u) { return ox + (u - u0) * s; }
+    // tiling along X: Y points up, as on the machine. Along Y the view is turned a quarter: X points down.
+    function Y(v) { return a === 0 ? oy + (v1 - v) * s : oy + (v - v0) * s; }
+    var k, t;
+    if (pl) for (k = 0; k < pl.n; k++) {
+      t = pl.tiles[k];
+      g.globalAlpha = 0.16; g.fillStyle = COLORS[k % COLORS.length];
+      g.fillRect(X(t.lo), oy - 8, (Math.min(t.hi, u1) - t.lo) * s, (v1 - v0) * s + 16);
+      g.globalAlpha = 1; g.fillStyle = COLORS[k % COLORS.length];
+      g.font = 'bold 30px sans-serif'; g.textAlign = 'center';
+      g.fillText(String(k + 1), X((t.lo + Math.min(t.hi, u1)) / 2), oy - 16);
+      g.strokeStyle = COLORS[k % COLORS.length]; g.lineWidth = 2.5; g.setLineDash([8, 5]);
+      g.beginPath(); g.moveTo(X(t.lo), oy - 8); g.lineTo(X(t.lo), oy + (v1 - v0) * s + 8); g.stroke(); g.setLineDash([]);
+    }
+    var segs = an.segs, n = segs.length, stride = Math.max(1, Math.floor(n / 4 / 150000)) * 4, i;
+    g.strokeStyle = ink; g.lineWidth = 1.6; g.globalAlpha = 0.9; g.beginPath();
+    for (i = 0; i + 3 < n; i += stride) {
+      g.moveTo(X(segs[i + a]), Y(segs[i + c])); g.lineTo(X(segs[i + 2 + a]), Y(segs[i + 2 + c]));
+    }
+    g.stroke(); g.globalAlpha = 1;
+    if (pl && pl.marks) for (k = 0; k < pl.n; k++) pl.tiles[k].marks.forEach(function (m, j) {
+      g.fillStyle = '#e53935'; g.beginPath(); g.arc(X(m[a]), Y(m[c]), 11, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.fillText(j ? 'B' : 'A', X(m[a]), Y(m[c]) + 6);
+    });
+    g.fillStyle = soft; g.font = '24px sans-serif'; g.textAlign = 'left';
+    g.fillText((a === 0 ? 'X' : 'Y') + ' →', pad, H - 12);
+    g.fillText(a === 0 ? 'Y ↑' : 'X ↓', 8, 30);
+  }
+
+  $('tl-axis-x').addEventListener('click', function () { setAxis('x'); });
+  $('tl-axis-y').addEventListener('click', function () { setAxis('y'); });
+  function setAxis(axis) {
+    if (settings.axis === axis) return;
+    settings.axis = axis;
+    setField(inputs.length, defaultLength(axis)); inputs.a.value = ''; inputs.b.value = '';
+    refresh();
+  }
+  Object.keys(inputs).forEach(function (k) { inputs[k].addEventListener('input', refresh); });
+  ['tl-skip', 'tl-align-move', 'tl-align-marks'].forEach(function (id) { $(id).addEventListener('change', refresh); });
+  $('tl-resume').addEventListener('click', showRun);
+
+  function settingsToSave() {
+    var s = {}, k;
+    for (k in settings) s[k] = settings[k];
+    if (session) s.session = session;
+    return s;
+  }
+  function saveAll() { saved = settingsToSave(); return send('PUT', '/api/plugins/' + PLUGIN_ID + '/settings', saved); }
+  function setupError(message) { show($('tl-errors'), true); $('tl-errors').innerHTML = listHtml([message]); }
+
+  $('tl-create').addEventListener('click', function () {
+    if (busy || !plan || !plan.ok || plan.n < 2) return;
+    busy = true; refresh();
+    $('tl-create').textContent = 'Creating…';
+    getJson('/api/server-state').then(function (state) {
+      if (jobBusy(state)) throw new Error('A job is running or paused. Create the tiles when it has finished.');
+      var base = baseName(program.name).replace(/_tile\d+of\d+(?=\.[^.]*$|$)/, '').replace(/\.[^.]*$/, '').replace(/[^\w .()-]+/g, '_') || 'program';
+      var folder = 'Tiles/' + base;
+      var tiles = [], files = [], k, made;
+      for (k = 0; k < plan.n; k++) {
+        if (plan.tiles[k].empty) { tiles.push({ empty: true, lo: plan.tiles[k].lo, hi: Math.min(plan.tiles[k].hi, plan.end) }); continue; }
+        made = TL.generate(program.text, an, plan, k);
+        var path = folder + '/' + TL.tileName(program.name, k, plan.n);
+        files.push({ path: path, content: made.gcode });
+        tiles.push({ path: path, lo: plan.tiles[k].lo, hi: Math.min(plan.tiles[k].hi, plan.end), min: made.stats.min.slice(0, 2), max: made.stats.max.slice(0, 2),
+          lines: made.stats.lines, marks: plan.tiles[k].marks.length, arrive: plan.tiles[k].arrive });
+      }
+      var sourcePath = program.path;
+      if (!sourcePath) { sourcePath = folder + '/' + baseName(program.name); files.push({ path: sourcePath, content: program.text }); }
+      var chain = Promise.resolve();
+      files.forEach(function (f) { chain = chain.then(function () { return send('POST', '/api/gcode-files/file/save', f); }); });
+      return chain.then(function () {
+        session = { source: baseName(program.name), sourcePath: sourcePath, folder: folder, axis: plan.axis, step: plan.step, length: plan.length, marks: plan.marks, tiles: tiles, current: -1 };
+        return saveAll();
+      }).then(function () {
+        var first = 0;
+        while (first < session.tiles.length && session.tiles[first].empty) first++;
+        return loadTile(first);
+      }).then(function () { busy = false; showRun(); });
+    }).catch(function (e) {
+      busy = false; refresh();
+      setupError(e && e.tiling ? 'The tiles could not be made. ' + e.message + '.' : 'The tiles were not created: ' + (e && e.message || e));
+    });
+  });
+
+  // ---- Run view ----
+  function loadTile(k) {
+    return send('POST', '/api/gcode-files/load', { path: session.tiles[k].path }).then(function () {
+      session.current = k;
+      return saveAll().catch(function () {});
+    });
+  }
+  function nextIndex() {
+    var k = session.current + 1;
+    while (k < session.tiles.length && session.tiles[k].empty) k++;
+    return k < session.tiles.length ? k : -1;
+  }
+  function runNote(kind, html) {
+    ['ok', 'warn', 'bad'].forEach(function (x) { show($('tl-run-' + x), x === kind && !!html); });
+    if (kind) $('tl-run-' + kind).innerHTML = html;
+  }
+  function showRun() {
+    show($('tl-wait'), false); show($('tl-setup'), false); show($('tl-problem'), false); show($('tl-run'), true);
+    var along = session.axis === 0 ? 'X' : 'Y', n = session.tiles.length;
+    $('tl-file').textContent = session.source;
+    $('tl-meta').textContent = n + ' tiles along ' + along;
+    var loaded = sessionTileIndex(serverState && serverState.jobLoaded && serverState.jobLoaded.filename);
+    if (loaded >= 0 && loaded !== session.current) session.current = loaded;
+    var next = nextIndex(), wco = TL.vec(serverState && serverState.machineState && serverState.machineState.WCO);
+    var rows = '';
+    session.tiles.forEach(function (t, k) {
+      var state = t.empty ? 'Nothing to cut here' : k === session.current ? 'Loaded now' : k < session.current ? 'Earlier tile' : '';
+      var fit = t.empty || !t.min ? [] : TL.travelProblems(t.min, t.max, wco, fw.range);
+      rows += '<tr class="' + (k === session.current ? 'now' : '') + '"><td class="n"><span class="tl-swatch" style="display:inline-block;background:' + COLORS[k % COLORS.length] + '"></span> Tile ' + (k + 1) + '</td>' +
+        '<td>' + along + ' ' + num(t.lo, 1) + ' to ' + num(t.hi, 1) + ' mm<div class="st">' + esc(state) + (fit.length && k === session.current ? '<br>With the zero as it is now: ' + esc(fit.join('; ')) + '.' : '') + '</div></td>' +
+        '<td class="act">' + (t.empty ? '' : '<button type="button" class="tl-btn small" data-tile="' + k + '">Load</button>') + '</td></tr>';
+    });
+    $('tl-run-tiles').innerHTML = rows;
+    $('tl-run-where').textContent = 'The tiles are saved under Files in the folder ' + session.folder + '.';
+    var steps = [], cur = session.current, tile = cur >= 0 ? session.tiles[cur] : null;
+    $('tl-steps-title').textContent = cur >= 0 ? 'Tile ' + (cur + 1) + ' of ' + n + ' is loaded' : 'Tiles';
+    if (cur > 0) {
+      var prev = cur - 1;
+      while (prev > 0 && session.tiles[prev].empty) prev--;
+      var dist = (cur - prev) * session.step;
+      steps.push('Move the material <b>' + num(dist, 3) + ' mm towards ' + along + ' minus</b> from where it was for tile ' + (prev + 1) + ', keeping it square, and clamp it.');
+      if (session.marks && tile.arrive && tile.arrive.length === 2) {
+        var A = tile.arrive[0], B = tile.arrive[1];
+        steps.push('Jog until the bit is exactly over <b>mark A</b>, then press <b>Set X/Y zero from mark A</b>. Mark A becomes X ' + num(A[0], 3) + ', Y ' + num(A[1], 3) + '. Z zero is not changed.');
+        steps.push('Check: <b>mark B</b> should now be at X ' + num(B[0], 3) + ', Y ' + num(B[1], 3) + '. If the bit is not over it there, the material is not square.');
+      } else steps.push('Leave work zero where it is.');
+    } else if (cur === 0) {
+      steps.push('Set work zero as you would for the whole program. The first tile uses the program\'s own coordinates.');
+    }
+    if (cur >= 0) steps.push('Close this window and start the job.' + (tile.marks ? ' This tile cuts the two registration marks for the next one before its first cut.' : ''));
+    if (cur >= 0 && next >= 0) steps.push('When it has finished, open Tiling again and load tile ' + (next + 1) + '.');
+    if (cur >= 0 && next < 0) steps.push('This is the last tile.');
+    $('tl-steps').innerHTML = steps.map(function (t) { return '<li>' + t + '</li>'; }).join('');
+    show($('tl-zero-row'), !!(cur > 0 && session.marks && tile.arrive && tile.arrive.length === 2));
+    var btn = $('tl-load-next');
+    show(btn, next >= 0); if (next >= 0) btn.textContent = 'Load tile ' + (next + 1);
+    var fitNow = tile && tile.min ? TL.travelProblems(tile.min, tile.max, wco, fw.range) : [];
+    if (fitNow.length) runNote('warn', 'With the work zero as it is now, tile ' + (cur + 1) + ' does not fit the machine: ' + esc(fitNow.join('; ')) + '.');
+    else runNote(null);
+  }
+  function doLoad(k) {
+    if (busy) return;
+    busy = true; runNote(null);
+    getJson('/api/server-state').then(function (state) {
+      if (jobBusy(state)) throw new Error('A job is running or paused. Load the tile when it has finished.');
+      return loadTile(k);
+    }).then(function () { return getJson('/api/server-state').catch(function () { return serverState; }); }).then(function (state) {
+      busy = false; serverState = state; showRun();
+      if (!$('tl-run-warn').hidden) return;
+      runNote('ok', 'Tile ' + (k + 1) + ' is loaded.');
+    }).catch(function (e) { busy = false; runNote('bad', esc('The tile was not loaded: ' + (e && e.message || e))); });
+  }
+  $('tl-run-tiles').addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('button[data-tile]') : null;
+    if (b) doLoad(parseInt(b.getAttribute('data-tile'), 10));
+  });
+  $('tl-load-next').addEventListener('click', function () { var k = nextIndex(); if (k >= 0) doLoad(k); });
+
+  // Sets X and Y of the active work offset so that the place the bit is at now is mark A.
+  // Nothing moves. Only with the machine idle and no job running.
+  $('tl-zero').addEventListener('click', function () {
+    var tile = session.tiles[session.current];
+    if (busy || !tile || !tile.arrive || tile.arrive.length !== 2) return;
+    busy = true; runNote(null);
+    getJson('/api/server-state').then(function (state) {
+      if (jobBusy(state)) throw new Error('a job is running or paused');
+      if (machineStatus(state) !== 'Idle') throw new Error('the machine is not idle (' + (machineStatus(state) || 'not connected') + ')');
+      var A = tile.arrive[0];
+      return send('POST', '/api/send-command', { command: 'G10 L20 P0 X' + num(A[0], 4) + ' Y' + num(A[1], 4), meta: { sourceId: 'plugin', plugin: PLUGIN_ID } });
+    }).then(function () { return new Promise(function (res) { setTimeout(res, 700); }); })
+      .then(function () { return getJson('/api/server-state').catch(function () { return serverState; }); }).then(function (state) {
+        busy = false; serverState = state; showRun();
+        var B = tile.arrive[1], had = !$('tl-run-warn').hidden ? $('tl-run-warn').innerHTML : '';
+        if (had) return;
+        runNote('ok', 'X/Y zero is set from mark A. Now jog to X ' + num(B[0], 3) + ', Y ' + num(B[1], 3) + ' and check that the bit is over mark B.');
+      }).catch(function (e) { busy = false; runNote('bad', esc('Zero was not changed: ' + (e && e.message || e) + '.')); });
+  });
+
+  // Back to the settings: the original program is loaded again.
+  $('tl-again').addEventListener('click', function () {
+    if (busy) return;
+    busy = true; runNote(null);
+    getJson('/api/server-state').then(function (state) {
+      if (jobBusy(state)) throw new Error('A job is running or paused.');
+      return send('POST', '/api/gcode-files/load', { path: session.sourcePath });
+    }).then(function () { return getJson('/api/server-state'); }).then(function (state) {
+      serverState = state;
+      return readProgram(state.jobLoaded || { filename: session.source, sourceFile: session.sourcePath });
+    }).then(function (p) { busy = false; program = p; showSetup(); })
+      .catch(function (e) { busy = false; runNote('bad', esc('The original program (' + session.sourcePath + ') could not be loaded: ' + (e && e.message || e) + ' Load it from Files, then open Tiling again.')); });
+  });
+
+  // ---- Update this plugin from its own window ----
+  // Asks ncSender (GET /api/plugins/<id>/check-update) whether GitHub has a newer version and
+  // installs it with ncSender's own update, the same as Settings > Plugins. Never during a job.
+  (function () {
+    var u = { info: null, state: 'idle', error: '', notes: false, asking: false };
+    var updBase = API_BASE + '/api/plugins/' + encodeURIComponent(PLUGIN_ID);
+    function notesHtml(md) {
+      return String(md || '').split(/\r?\n/).map(function (line) {
+        var h = /^#{3,}\s*(.+)$/.exec(line), li = /^\s*[-*]\s+(.+)$/.exec(line);
+        if (h) return '<h5>' + esc(h[1]) + '</h5>';
+        if (li) return '<li>' + esc(li[1]).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>') + '</li>';
+        return '';
+      }).join('');
+    }
+    function render() {
+      var box = $('tl-upd'), i = u.info;
+      box.hidden = !(i && i.hasUpdate) && u.state !== 'done';
+      if (box.hidden) return;
+      var text = $('tl-upd-text'), go = $('tl-upd-go');
+      if (u.state === 'done') text.innerHTML = 'Updated to <b>' + esc(i.latestVersion) + '</b>. Close this window and open it again to use the new version.';
+      else if (u.state === 'busy') text.innerHTML = 'Updating to <b>' + esc(i.latestVersion) + '</b>…';
+      else if (u.state === 'error') text.textContent = u.error;
+      else text.innerHTML = 'Version <b>' + esc(i.latestVersion) + '</b> of Tiling is ready. You have ' + esc(i.currentVersion) + '. Your settings are kept.';
+      go.textContent = u.state === 'done' ? 'Close' : u.state === 'busy' ? 'Updating…' : u.state === 'error' ? 'Try again' : 'Update now';
+      go.disabled = u.state === 'busy';
+      $('tl-upd-notes').hidden = !i.releaseNotes || u.state === 'done';
+      $('tl-upd-notes').textContent = u.notes ? 'Hide' : "What's new";
+      var list = $('tl-upd-list');
+      list.hidden = !u.notes || u.state === 'done';
+      if (u.notes) list.innerHTML = notesHtml(i.releaseNotes);
+    }
+    function fail(msg) { u.state = 'error'; u.error = msg; render(); }
+    $('tl-upd-notes').addEventListener('click', function () { u.notes = !u.notes; render(); });
+    $('tl-upd-go').addEventListener('click', function () {
+      if (u.state === 'done') { closeWindow(); return; }
+      if (u.state === 'busy' || u.asking || busy || !u.info || !u.info.hasUpdate) return;
+      u.asking = true;
+      getJson('/api/server-state').then(function (s) { return s; }, function () { return null; }).then(function (s) {
+        u.asking = false;
+        if (!s) { fail("Couldn't ask ncSender whether a job is running, so nothing was updated. Try again."); return; }
+        if (jobBusy(s)) { fail('A job is running or paused. Update the plugin when the job has finished.'); return; }
+        u.state = 'busy'; u.error = ''; render();
+        fetch(updBase + '/update', { method: 'POST' }).then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (j) {
+            if (r.ok && !(j && j.success === false)) { u.state = 'done'; u.notes = false; render(); }
+            else fail('The update did not work: ' + ((j && (j.error && j.error.message || j.error || j.message)) || ('ncSender answered ' + r.status)) + '. Try again, or update under Settings > Plugins.');
+          });
+        }, function () { fail("ncSender couldn't be reached. Try again, or update under Settings > Plugins."); });
+      });
+    });
+    setTimeout(function () {
+      if (closed) return;
+      fetch(updBase + '/check-update', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) { if (j && typeof j.hasUpdate === 'boolean') { u.info = j; render(); } }, function () {});
+    }, 1200);
+  })();
+
+  // The window was closed: stop anything still on its way.
+  var closeWatch = setInterval(function () {
+    if (document.body.contains(root)) return;
+    clearInterval(closeWatch); closed = true;
+  }, 500);
+
+  start();
+})();
+</script>

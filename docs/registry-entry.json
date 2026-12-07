@@ -1,0 +1,15 @@
+{
+  "id": "community.tiling",
+  "name": "Tiling",
+  "author": "Gedas-dev",
+  "description": "Cuts a program that is longer than the machine bed: splits the loaded program into tiles along X or Y, with safe lifts at every tile edge and optional registration marks for lining up the next tile.",
+  "category": "utility",
+  "version": "0.1.0",
+  "iconUrl": "https://raw.githubusercontent.com/Gedas-dev/ncsender-plugin-tiling/main/plugin/icon.png",
+  "repository": "https://github.com/Gedas-dev/ncsender-plugin-tiling",
+  "releaseUrl": "https://github.com/Gedas-dev/ncsender-plugin-tiling/releases",
+  "minAppVersion": "2.0.225",
+  "platforms": {
+    "pro-v2": "2.0.316"
+  }
+}

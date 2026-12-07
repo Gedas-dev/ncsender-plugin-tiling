@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <clipPath id="disc"><circle cx="128" cy="128" r="112"/></clipPath>
+  </defs>
+  <circle cx="128" cy="128" r="118" fill="#1e293b" stroke="#94a3b8" stroke-width="12"/>
+  <g clip-path="url(#disc)">
+    <!-- the long board: three tiles, it runs off both ends -->
+    <rect x="-6" y="82" width="74" height="92" rx="10" fill="#3b82f6"/>
+    <rect x="76" y="82" width="104" height="92" rx="10" fill="#22c55e"/>
+    <rect x="188" y="82" width="80" height="92" rx="10" fill="#f59e0b"/>
+    <!-- one cut across all of them -->
+    <path d="M22 146 C52 146 54 108 86 108 S118 150 150 150 S186 112 240 112" fill="none" stroke="#0f172a" stroke-opacity=".35" stroke-width="20" stroke-linecap="round"/>
+    <path d="M22 146 C52 146 54 108 86 108 S118 150 150 150 S186 112 240 112" fill="none" stroke="#f8fafc" stroke-width="11" stroke-linecap="round"/>
+  </g>
+  <!-- registration marks on the tile edges -->
+  <circle cx="72" cy="68" r="9" fill="#ef4444"/>
+  <circle cx="72" cy="188" r="9" fill="#ef4444"/>
+  <circle cx="184" cy="68" r="9" fill="#ef4444"/>
+  <circle cx="184" cy="188" r="9" fill="#ef4444"/>
+  <!-- the bit, on the cut -->
+  <circle cx="150" cy="150" r="21" fill="#f8fafc" stroke="#1e293b" stroke-width="5"/>
+  <circle cx="150" cy="150" r="8" fill="#1e293b"/>
+</svg>

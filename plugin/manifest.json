@@ -1,0 +1,30 @@
+{
+  "id": "community.tiling",
+  "name": "Tiling",
+  "version": "0.1.0",
+  "minAppVersion": "2.0.225",
+  "entry": "index.js",
+  "commands": "",
+  "configUi": "config.html",
+  "author": "Gedas-dev",
+  "description": "Cuts a program that is longer than the machine bed. The loaded program is split into tiles along X or Y; after each tile you move the material by the tile step and run the next one. Cuts are split exactly on the tile edges, arcs stay arcs, the tool lifts and comes back down at every edge, and optional registration marks help line up the next tile.",
+  "category": "utility",
+  "repository": "https://github.com/Gedas-dev/ncsender-plugin-tiling",
+  "priority": 100,
+  "icon": "icon.png",
+  "platforms": {
+    "pro-v2": "2.0.316"
+  },
+  "events": [],
+  "permissions": [
+    "gcode.modify"
+  ],
+  "toolMenu": [
+    {
+      "id": "open-config",
+      "label": "Tiling",
+      "icon": "icon.png",
+      "clientOnly": true
+    }
+  ]
+}

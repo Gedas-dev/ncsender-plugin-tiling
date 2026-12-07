@@ -1,0 +1,383 @@
+/* Runs the window's core logic (the TL-CORE block of plugin/config.html) on its own,
+   plus checks across the plugin files. Usage: node tests/tiling.test.cjs */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+const { run } = require('./sim.cjs');
+const { checkTiling } = require('./check.cjs');
+const P = require('./programs.cjs');
+
+const ROOT = path.join(__dirname, '..');
+const HTML = fs.readFileSync(path.join(ROOT, 'plugin', 'config.html'), 'utf8');
+const core = /\/\* TL-CORE-START[\s\S]*?\/\* TL-CORE-END \*\//.exec(HTML);
+assert(core, 'config.html has a TL-CORE block');
+const sandbox = {};
+vm.runInNewContext(core[0] + '\nthis.TL = TL;', sandbox);
+const TL = sandbox.TL;
+
+let passed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log('ok   ' + name); }
+  catch (e) { console.log('FAIL ' + name + '\n     ' + (e && e.stack || e)); process.exitCode = 1; }
+}
+const plain = (o) => JSON.parse(JSON.stringify(o));
+const near = (a, b, msg) => assert(Math.abs(a - b) < 1e-6, (msg || '') + ' expected ' + b + ', got ' + a);
+const Y800 = { axis: 'y', tileLength: 800 };
+function tiles(text, settings, opts) {
+  const an = TL.analyze(text), pl = TL.plan(an, settings, opts);
+  assert(pl.ok, pl.errors.join('; '));
+  return { an, pl, out: pl.tiles.map((t, k) => TL.generate(text, an, pl, k)) };
+}
+const codeLines = (g) => g.split('\n').filter((l) => l && l[0] !== '(');
+
+// ---------- the program is read correctly ----------
+test('analyze: size, heights and feeds are read from the program', () => {
+  const an = TL.analyze(P.sign());
+  assert.deepStrictEqual(plain(an.cutMin), [0, 0]);
+  assert.deepStrictEqual(plain(an.cutMax), [300, 2000]);
+  assert.strictEqual(an.safeZ, 15, 'the highest height the program travels at');
+  assert.strictEqual(an.plungeFrom, 5, 'the lowest height it travels at, above every cut');
+  assert.strictEqual(an.plungeFeed, 200, 'the slowest plunge');
+  assert.strictEqual(an.zCutMin, -8);
+  assert.strictEqual(an.inch, false);
+  assert.strictEqual(an.hasZ, true);
+});
+
+test('analyze: an inch program is measured in mm', () => {
+  const an = TL.analyze(P.incremental());
+  assert.strictEqual(an.inch, true);
+  near(an.cutMin[1], 0, 'the arc dips one inch below the start'); near(an.cutMax[1], 71 * 25.4);
+  near(an.safeZ, 12.7);
+  near(an.plungeFeed, 254);
+});
+
+test('plan: tile count, edges and shifts', () => {
+  const an = TL.analyze(P.sign());
+  let pl = TL.plan(an, { axis: 'y', tileLength: 800 });
+  assert.strictEqual(pl.ok, true);
+  assert.strictEqual(pl.n, 3);
+  assert.deepStrictEqual(plain(pl.tiles.map((t) => [t.lo, t.hi, t.shift])), [[0, 800, 0], [800, 1600, 800], [1600, 2400, 1600]]);
+  pl = TL.plan(an, { axis: 'y', tileLength: 800, overlap: 50 });
+  assert.strictEqual(pl.n, 3);
+  assert.deepStrictEqual(plain(pl.tiles.map((t) => [t.lo, t.hi, t.shift])), [[0, 800, 0], [750, 1550, 750], [1500, 2300, 1500]]);
+  assert.strictEqual(TL.plan(an, { axis: 'y', tileLength: 2000 }).n, 1, 'a tile as long as the job: one tile');
+  assert.strictEqual(TL.plan(an, { axis: 'y', tileLength: 1000 }).n, 2);
+  assert.strictEqual(TL.plan(an, { axis: 'y', tileLength: 999 }).n, 3);
+  assert.strictEqual(TL.plan(an, { axis: 'x', tileLength: 100 }).n, 3, 'across X');
+});
+
+test('plan: bad settings are refused with a reason', () => {
+  const an = TL.analyze(P.sign());
+  const err = (s) => { const pl = TL.plan(an, s); assert.strictEqual(pl.ok, false, JSON.stringify(s)); return pl.errors.join(' '); };
+  assert(/tile length/.test(err({ axis: 'y' })));
+  assert(/tile length/.test(err({ axis: 'y', tileLength: 5 })));
+  assert(/overlap/.test(err({ axis: 'y', tileLength: 800, overlap: 500 })));
+  assert(/most is/.test(err({ axis: 'y', tileLength: 10 })));
+  assert(/safe height must be above/.test(err({ axis: 'y', tileLength: 800, safeZ: -3 })));
+  assert(/Rapid down to/.test(err({ axis: 'y', tileLength: 800, plungeFrom: -1 })));
+  const warn = TL.plan(an, { axis: 'y', tileLength: 800, safeZ: 8 });
+  assert.strictEqual(warn.ok, true);
+  assert(/lower than the height the program itself travels/.test(warn.warnings.join(' ')));
+  assert.strictEqual(warn.plungeFrom, 5);
+  assert.strictEqual(TL.plan(an, { axis: 'y', tileLength: 800, safeZ: 4 }).plungeFrom, 4, '"rapid down to" is never above the safe height');
+});
+
+// ---------- the tiles do what the program does ----------
+test('sign: three tiles along Y cut what the program cuts, in order, and stay inside', () => {
+  const r = checkTiling(TL, P.sign(), Y800);
+  assert.strictEqual(r.pl.n, 3);
+  r.tiles.forEach((t) => assert(t.checked > 1000, 'the check looked at real cuts'));
+});
+
+test('sign: with an overlap, with machine moves at the end, and with arcs in a vertical plane', () => {
+  checkTiling(TL, P.sign({ park: true }), { axis: 'y', tileLength: 800, overlap: 40 });
+  checkTiling(TL, P.sign({ arcsInVerticalPlane: true }), { axis: 'y', tileLength: 800 });
+  checkTiling(TL, P.sign({ arcsInVerticalPlane: true, park: true }), { axis: 'y', tileLength: 640, overlap: 25 });
+});
+
+test('sign: tiles across X, short tiles, and a higher safe height', () => {
+  checkTiling(TL, P.sign(), { axis: 'x', tileLength: 110 });
+  checkTiling(TL, P.sign(), { axis: 'y', tileLength: 333.3, overlap: 3.3 });
+  checkTiling(TL, P.sign(), { axis: 'y', tileLength: 800, safeZ: 25, plungeFrom: 10, plungeFeed: 150 });
+});
+
+test('a program with no rapids (travel posted as feed moves) is tiled', () => {
+  const r = checkTiling(TL, P.noRapids(), { axis: 'y', tileLength: 700 });
+  assert.strictEqual(r.an.safeZ, 15);
+  // travel in a tile is a rapid at the safe height, not a slow feed move across the tile edge
+  const t2 = r.tiles[1].made.gcode;
+  assert(/^G0 X/m.test(t2), 'the tile travels with rapids');
+});
+
+test('inches and incremental moves are tiled, and the tile is written in inches', () => {
+  const r = checkTiling(TL, P.incremental(), { axis: 'y', tileLength: 800 });
+  assert(r.pl.n >= 3);
+  const g = r.tiles[1].made.gcode;
+  assert(!/G91/.test(codeLines(g).filter((l) => /[XYZ]/.test(l) && !/^G91$/.test(l)).join('\n')), 'moves are absolute');
+  const ys = [...g.matchAll(/Y(-?[\d.]+)/g)].map((m) => parseFloat(m[1]));
+  assert(Math.max(...ys) < 40, 'coordinates are inches, not mm: ' + Math.max(...ys));
+});
+
+test('a laser program without Z is tiled with no Z moves, dwells or marks added', () => {
+  const text = P.laser();
+  const r = checkTiling(TL, text, { axis: 'y', tileLength: 600 }, { planOpts: { laser: true } });
+  r.tiles.forEach((t) => {
+    assert(!/Z/.test(codeLines(t.made.gcode).join('\n')), 'no Z in a program without Z');
+    assert(!/G4/.test(t.made.gcode), 'no dwell');
+  });
+  const pl = TL.plan(TL.analyze(text), { axis: 'y', tileLength: 600, marks: true, markA: 0, markB: 100, markZ: -0.5 }, { laser: true });
+  assert.strictEqual(pl.ok, false);
+  assert(/laser/.test(pl.errors.join(' ')));
+});
+
+test('random programs: 120 of them, along Y and along X, with and without overlap', () => {
+  for (let seed = 1; seed <= 120; seed++) {
+    const axis = seed % 3 === 0 ? 'x' : 'y';
+    const prog = P.random(seed, axis);
+    const r = P.rng(seed * 977);
+    const settings = { axis, tileLength: Math.round(250 + r() * 700), overlap: r() < 0.5 ? 0 : Math.round(r() * 60) };
+    try { checkTiling(TL, prog.text, settings); }
+    catch (e) { e.message = 'seed ' + seed + ' ' + JSON.stringify(settings) + ': ' + e.message; throw e; }
+  }
+});
+
+// ---------- tools ----------
+test('tools: a tile leaves out the tool change, spindle start, coolant and dwell of a tool it does not use', () => {
+  const text = P.twoTools();
+  const r = checkTiling(TL, text, { axis: 'y', tileLength: 800 });
+  assert.strictEqual(r.pl.n, 3);
+  const g1 = r.tiles[0].made.gcode, g3 = r.tiles[2].made.gcode;
+  assert(/T1 M6/.test(g1) && !/T2 M6/.test(g1), 'tile 1 changes to tool 1 only');
+  assert(!/S20000/.test(g1), 'tile 1 does not start the spindle for tool 2');
+  assert.strictEqual((g1.match(/^G4/gm) || []).length, 1, 'one dwell in tile 1');
+  assert(/T1 M6/.test(g3) && /T2 M6/.test(g3), 'tile 3 uses both tools');
+  assert.strictEqual(r.tiles[0].made.stats.skippedTools, 1);
+  assert.strictEqual(r.tiles[0].made.stats.toolChanges, 1);
+  [g1, g3].forEach((g) => { assert(/^M5$/m.test(g)); assert(/^M30$/m.test(g)); assert(/G53 G0 X0 Y0/.test(g), 'the end of the program is kept'); });
+});
+
+test('tools: with "skip unused tools" off every tile keeps every tool change', () => {
+  const r = tiles(P.twoTools(), { axis: 'y', tileLength: 800, skipUnusedTools: false });
+  r.out.forEach((t) => { assert(/T1 M6/.test(t.gcode) && /T2 M6/.test(t.gcode)); assert.strictEqual(t.stats.skippedTools, 0); });
+});
+
+test('tools: a spindle that a left-out tool started is started again before the next cut', () => {
+  // tool 1 cuts only in the last tile and its spindle start is not repeated after the change to tool 2
+  const text = ['G21 G90', 'T1 M6', 'M3 S9000', 'G0 Z10', 'G0 X0 Y1500', 'G1 Z-1 F100', 'G1 Y1600 F500', 'G0 Z10',
+    'T2 M6', 'G0 X0 Y0', 'G1 Z-1 F100', 'G1 Y1700 F500', 'G0 Z10', 'M5', 'M30'].join('\n');
+  const r = checkTiling(TL, text, { axis: 'y', tileLength: 600 });
+  const g1 = codeLines(r.tiles[0].made.gcode);
+  assert(!g1.includes('T1 M6') && g1.includes('T2 M6'));
+  const start = g1.indexOf('M3 S9000');
+  assert(start > g1.indexOf('T2 M6'), 'the spindle start is put back after the tool change');
+  assert.strictEqual(g1[start + 1], 'G4 P3', 'with time to reach speed');
+  assert(start < g1.findIndex((l) => /^G1 /.test(l)), 'before the first cut');
+});
+
+// ---------- details of the output ----------
+test('output: a cut that crosses the edge stops on the edge, lifts, and the next tile starts there', () => {
+  const text = ['G21 G90', 'G0 Z10', 'M3 S1000', 'G0 X0 Y0', 'G1 Z-2 F100', 'G1 X50 Y1000 F900', 'G0 Z10', 'M5', 'M30'].join('\n');
+  const r = tiles(text, { axis: 'y', tileLength: 600 });
+  assert.deepStrictEqual(codeLines(r.out[0].gcode), ['G21 G90', 'G0 Z10', 'M3 S1000', 'G0 X0 Y0', 'G1 Z-2 F100', 'G1 X30 Y600 F900', 'G0 Z10', 'M5', 'M30']);
+  assert.deepStrictEqual(codeLines(r.out[1].gcode), ['G21 G90', 'G0 Z10', 'M3 S1000', 'G0 X30 Y0', 'G1 Z-2 F100', 'G1 X50 Y400 F900', 'G0 Z10', 'M5', 'M30']);
+  assert(/tile 2 of 2 along Y/.test(r.out[1].gcode));
+  assert(/moved 600 mm towards Y minus/.test(r.out[1].gcode));
+});
+
+test('output: the tool comes down fast only to the "rapid down to" height, then at the plunge feed', () => {
+  const text = ['G21 G90', 'G0 Z20', 'M3 S1000', 'G0 X0 Y0', 'G0 Z3', 'G1 Z-2 F120', 'G1 Y1000 F900', 'G0 Z3', 'G0 X10 Y0', 'G1 Z-2 F120', 'G0 Z20', 'M5'].join('\n');
+  const r = tiles(text, { axis: 'y', tileLength: 600 });
+  assert.strictEqual(r.pl.safeZ, 20);
+  assert.strictEqual(r.pl.plungeFrom, 3);
+  const g2 = codeLines(r.out[1].gcode);
+  const at = g2.indexOf('G0 X0 Y0');
+  assert.deepStrictEqual(g2.slice(at, at + 4), ['G0 X0 Y0', 'G0 Z3', 'G1 Z-2 F120', 'G1 Y400 F900']);
+  const slow = tiles(text, { axis: 'y', tileLength: 600, plungeFrom: 20, plungeFeed: 80 });
+  const s2 = codeLines(slow.out[1].gcode);
+  assert.deepStrictEqual(s2.slice(s2.indexOf('G0 X0 Y0'), s2.indexOf('G0 X0 Y0') + 3), ['G0 X0 Y0', 'G1 Z-2 F80', 'G1 Y400 F900'], 'the cut gets its own feed back after the plunge');
+});
+
+test('output: an arc cut by the edge stays an arc with the same centre', () => {
+  const text = ['G21 G90', 'G0 Z5', 'G0 X100 Y560', 'G1 Z-1 F100', 'G2 X100 Y560 I0 J40 F600', 'G0 Z5'].join('\n');
+  const r = tiles(text, { axis: 'y', tileLength: 40 });
+  assert.strictEqual(r.pl.n, 2);
+  const arcs1 = codeLines(r.out[0].gcode).filter((l) => /^G2 /.test(l)), arcs2 = codeLines(r.out[1].gcode).filter((l) => /^G2 /.test(l));
+  assert.deepStrictEqual(arcs1, ['G2 X60 Y600 I0 J40 F600', 'G2 X100 Y560 I-40 J0 F600'], 'the lower half, in two pieces around the upper half');
+  assert.deepStrictEqual(arcs2, ['G2 X140 Y560 I40 J0 F600'], 'the upper half, moved down by one tile');
+  assert.deepStrictEqual(run(r.out[1].gcode).errors, []);
+});
+
+test('output: machine moves and homing lines are kept as they are, in the right distance mode', () => {
+  const text = ['G21 G90', 'G28 G91 Z0', 'G90', 'G0 X0 Y0', 'G0 Z5', 'G91', 'G1 Z-6 F100', 'G1 Y900 F500', 'G53 Z0', 'G28 X0 Y0', 'G90', 'M30'].join('\n');
+  const r = tiles(text, { axis: 'y', tileLength: 500, safeZ: 5 });
+  r.out.forEach((t) => {
+    const g = codeLines(t.gcode);
+    assert(g.includes('G28 G91 Z0'));
+    const i53 = g.findIndex((l) => /G53/.test(l));
+    assert.strictEqual(g[i53], 'G1 G53 Z0', 'G53 gets the motion mode the program had');
+    assert.strictEqual(g[i53 - 1], 'G91', 'and the distance mode it had');
+    assert.strictEqual(g[i53 + 1], 'G28 X0 Y0');
+    assert.deepStrictEqual(run(t.gcode).errors, []);
+  });
+});
+
+test('output: words that share a line with a move are kept, in the controller\'s order', () => {
+  const text = ['G21 G90 G0 Z5', 'G0 X0 Y0 S12000 M3', 'G1 Z-1 F100', 'G1 Y700 F500 M8', 'G0 Z5 M5', 'M30'].join('\n');
+  const r = tiles(text, { axis: 'y', tileLength: 400 });
+  const g = codeLines(r.out[1].gcode);
+  assert(g.includes('M3 S12000'), 'spindle start with its speed');
+  assert(g.indexOf('M8') < g.findIndex((l) => /^G1 Y/.test(l)), 'coolant before the cut it came with');
+  assert(g.indexOf('M5') > g.findIndex((l) => /^G1 Y/.test(l)));
+  assert.deepStrictEqual(run(r.out[0].gcode).errors, []);
+});
+
+test('output: a program that stops while its cut is outside the tile still lifts the tool', () => {
+  const text = ['G21 G90', 'G0 Z10', 'G0 X0 Y0', 'G1 Z-1 F100', 'G1 Y1000 F500'].join('\n');
+  const r = tiles(text, { axis: 'y', tileLength: 600 });
+  const g = codeLines(r.out[0].gcode);
+  assert.deepStrictEqual(g.slice(-2), ['G1 Y600 F500', 'G0 Z10']);
+});
+
+test('output: a sliver of an arc at a tile edge is a straight move, never a full circle', () => {
+  // the arc starts 0.00004 mm before the edge at Y 600: its piece in tile 1 starts and ends on the same written point
+  const text = ['G21 G90', 'G0 Z10', 'G0 X50 Y0', 'G1 Z-1 F100', 'G1 X60 F500', 'G0 Z10', 'G0 X100 Y599.99996', 'G1 Z-1 F100', 'G3 X0 Y700 I-100 J0.00004 F500', 'G0 Z10', 'M30'].join('\n');
+  const r = checkTiling(TL, text, { axis: 'y', tileLength: 600 });
+  assert.strictEqual(r.pl.tiles[0].hi, 600);
+  assert(!/^G3/m.test(r.tiles[0].made.gcode), 'no arc line in tile 1');
+  assert(/^G3 X0 Y100 I-100 J0 F500$/m.test(r.tiles[1].made.gcode), 'the arc itself is in tile 2');
+});
+
+test('laser mode: a program with a focus height gets no lifts, plunges or dwells added', () => {
+  const text = ['G21 G90', 'G0 Z3', 'T1 M6', 'M3 S500', 'G0 X0 Y1500', 'G1 Y1600 F900', 'T2 M6', 'G0 X0 Y0', 'G1 Y1700 F900', 'M5', 'M30'].join('\n');
+  const r = checkTiling(TL, text, { axis: 'y', tileLength: 600 }, { planOpts: { laser: true } });
+  assert.strictEqual(r.pl.safeZ, null);
+  r.tiles.forEach((t) => {
+    const g = codeLines(t.made.gcode);
+    assert.deepStrictEqual(g.filter((l) => /Z/.test(l)), ['G0 Z3'], 'the only Z line is the program\'s own');
+    assert(!g.some((l) => /^G4/.test(l)), 'no dwell is added in laser mode');
+  });
+  assert(codeLines(r.tiles[0].made.gcode).includes('M3 S500'), 'the laser is still switched on for tool 2 in tile 1');
+});
+
+// ---------- programs that cannot be tiled ----------
+test('refused: drilling cycles, probing, G92, G10, rotary axes, expressions, changing work offsets', () => {
+  const bad = { 'G81 X0 Y0 Z-5 R2 F100': /drilling cycles/, 'G38.2 Z-10 F50': /probing/, 'G92 X0': /G92/, 'G10 L20 P1 X0': /G10/,
+    'G1 X5 A90 F100': /rotary/, 'G1 X[5+2] F100': /cannot be read/, '#1=5': /cannot be read/, 'G93': /inverse time/, 'M98 P100': /subprograms/,
+    'G2 X5 Y5': /without a centre/, 'G12 X5': /not supported/ };
+  Object.keys(bad).forEach((line) => {
+    assert.throws(() => TL.analyze('G21 G90\nG0 X0 Y0\n' + line + '\n'), (e) => e.tiling === true && e.lineNo === 3 && bad[line].test(e.message), line);
+  });
+  assert.throws(() => TL.analyze('G54\nG0 X0 Y0\nG55\n'), /work coordinate system/);
+  assert.doesNotThrow(() => TL.analyze('G54\nG0 X0 Y0\nG54\nG1 X5 F100\n'), 'naming the same one again is fine');
+});
+
+test('refused: a program that never lifts the tool needs a safe height from the user', () => {
+  const text = 'G21 G90\nG1 Z-1 F100\nG1 X0 Y0 F500\nG1 Y1500\nG1 X50\nG1 Y0\n';
+  const an = TL.analyze(text);
+  assert.strictEqual(an.safeZ, null);
+  let pl = TL.plan(an, { axis: 'y', tileLength: 600 });
+  assert.strictEqual(pl.ok, false);
+  assert(/Enter the safe height/.test(pl.errors.join(' ')));
+  pl = TL.plan(an, { axis: 'y', tileLength: 600, safeZ: 10, plungeFeed: 100 });
+  assert.strictEqual(pl.ok, true);
+  const g = TL.generate(text, an, pl, 1).gcode;
+  assert(/G0 Z10/.test(g) && /G1 Z-1 F100/.test(g));
+});
+
+// ---------- registration marks ----------
+test('marks: each tile but the last cuts two marks on the next tile\'s start line, never deeper than asked', () => {
+  const s = { axis: 'y', tileLength: 800, overlap: 20, marks: true, markA: 10, markB: 290, markZ: -0.5 };
+  const r = checkTiling(TL, P.sign(), s);
+  assert.deepStrictEqual(plain(r.pl.tiles.map((t) => t.marks)), [[[10, 790], [290, 790]], [[10, 1570], [290, 1570]], []]);
+  assert.deepStrictEqual(plain(r.pl.tiles.map((t) => t.arrive)), [[], [[10, 10], [290, 10]], [[10, 10], [290, 10]]], 'where the marks are in the next tile');
+  assert.deepStrictEqual(r.tiles.map((t) => t.made.stats.marks), [2, 2, 0]);
+  const g = codeLines(r.tiles[0].made.gcode);
+  const at = g.indexOf('G0 X10 Y790');
+  assert(at > g.indexOf('M3 S18000'), 'after the spindle start');
+  assert.deepStrictEqual(g.slice(at, at + 7), ['G0 X10 Y790', 'G0 Z5', 'G1 Z-0.5 F200', 'G0 Z15', 'G0 X290', 'G0 Z5', 'G1 Z-0.5 F200']);
+});
+
+test('marks: refused when too deep, without positions, or with only one tile', () => {
+  const an = TL.analyze(P.sign());
+  const err = (s) => TL.plan(an, Object.assign({ axis: 'y', tileLength: 800, marks: true }, s)).errors.join(' ');
+  assert(/deeper than the deepest cut/.test(err({ markA: 0, markB: 100, markZ: -9 })));
+  assert(/where the two registration marks go/.test(err({ markZ: -0.5 })));
+  assert(/different places/.test(err({ markA: 5, markB: 5.5, markZ: -0.5 })));
+  assert(/Z height of the bottom/.test(err({ markA: 0, markB: 100 })));
+  assert(/below the "Rapid down to" height/.test(err({ markA: 0, markB: 100, markZ: 6 })));
+  const one = TL.plan(an, { axis: 'y', tileLength: 2500, marks: true });
+  assert.strictEqual(one.ok, true, 'one tile: no marks needed, nothing to refuse');
+  assert.strictEqual(one.marks, false);
+});
+
+// ---------- settings, names, machine ----------
+test('settings: empty, old and nonsense saved settings load with safe defaults', () => {
+  const d = { axis: 'y', tileLength: null, overlap: 0, safeZ: null, plungeFrom: null, plungeFeed: null, skipUnusedTools: true, marks: false, markA: null, markB: null, markZ: null };
+  assert.deepStrictEqual(plain(TL.normalizeSettings(undefined)), d);
+  assert.deepStrictEqual(plain(TL.normalizeSettings({})), d);
+  assert.deepStrictEqual(plain(TL.normalizeSettings('x')), d);
+  assert.deepStrictEqual(plain(TL.normalizeSettings({ axis: 7, tileLength: 'abc', overlap: -5, safeZ: {}, marks: 'yes', skipUnusedTools: 0, session: { a: 1 } })), Object.assign({}, d, { skipUnusedTools: true }));
+  assert.deepStrictEqual(plain(TL.normalizeSettings({ axis: 'x', tileLength: '750.5', overlap: 20, safeZ: 12, plungeFrom: 2, plungeFeed: 300, skipUnusedTools: false, marks: true, markA: 0, markB: '250', markZ: -0.3 })),
+    { axis: 'x', tileLength: 750.5, overlap: 20, safeZ: 12, plungeFrom: 2, plungeFeed: 300, skipUnusedTools: false, marks: true, markA: 0, markB: 250, markZ: -0.3 });
+});
+
+test('names: tile file names keep the extension and do not pile up', () => {
+  assert.strictEqual(TL.tileName('sign.nc', 0, 3), 'sign_tile1of3.nc');
+  assert.strictEqual(TL.tileName('folder/My Sign.gcode', 2, 3), 'My Sign_tile3of3.gcode');
+  assert.strictEqual(TL.tileName('sign_tile1of3.nc', 1, 4), 'sign_tile2of4.nc');
+  assert.strictEqual(TL.tileName('noext', 0, 2), 'noext_tile1of2.nc');
+  assert.strictEqual(TL.tileName('', 0, 2), 'program_tile1of2.nc');
+});
+
+test('machine: travel and laser mode are read from the firmware, and a tile that does not fit is named', () => {
+  const fw = TL.parseFirmware({ settings: { 22: { value: '11' }, 23: { value: '0' }, 130: { value: '855' }, 131: { value: '1250' }, 32: { value: '0' } } });
+  assert.deepStrictEqual(plain(fw.travel), [855, 1250]);
+  assert.deepStrictEqual(plain(fw.range), [[-855, 0], [-1250, 0]]);
+  assert.strictEqual(fw.laser, false);
+  assert.deepStrictEqual(plain(TL.parseFirmware({ settings: { $22: 9, $23: 3, $130: 300, $131: '400', $32: 1 } })), { loaded: true, travel: [300, 400], range: [[0, 300], [0, 400]], laser: true });
+  assert.deepStrictEqual(plain(TL.parseFirmware({ settings: { 22: { value: '1' }, 23: { value: '0' }, 130: { value: '855' }, 131: { value: '1250' } } }).range), [null, null], 'without "set origin" the range is not known');
+  assert.deepStrictEqual(plain(TL.parseFirmware(null)), { loaded: false, travel: [null, null], range: [null, null], laser: false });
+  assert.deepStrictEqual(plain(TL.vec('-850.5,-1240,-3')), [-850.5, -1240, -3]);
+  assert.strictEqual(TL.vec('abc'), null);
+  assert.deepStrictEqual(plain(TL.travelProblems([0, 0], [300, 800], [-850, -1240, 0], fw.range)), [], 'fits');
+  assert.deepStrictEqual(plain(TL.travelProblems([-10, 0], [300, 800], [-850, -700, 0], fw.range)), ['X goes 5.0 mm past the low end of the travel', 'Y goes 100.0 mm past the high end of the travel'].map((s) => s.replace('.0', '')));
+  assert.deepStrictEqual(plain(TL.travelProblems([0, 0], [300, 800], null, fw.range)), [], 'no position: nothing is claimed');
+});
+
+// ---------- the plugin files ----------
+test('files: one version everywhere, and the manifest matches the code', () => {
+  const MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugin', 'manifest.json'), 'utf8'));
+  const INDEX = fs.readFileSync(path.join(ROOT, 'plugin', 'index.js'), 'utf8');
+  const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  const REGISTRY = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs', 'registry-entry.json'), 'utf8'));
+  const NOTES = fs.readFileSync(path.join(ROOT, 'latest_release.md'), 'utf8');
+  assert(/^\d+\.\d+\.\d+(-beta\.\d+)?$/.test(MANIFEST.version));
+  assert(README.includes('**Version ' + MANIFEST.version + '**'), 'README names the version');
+  assert.strictEqual(REGISTRY.version, MANIFEST.version);
+  assert.strictEqual(REGISTRY.id, MANIFEST.id);
+  assert.deepStrictEqual(REGISTRY.platforms, MANIFEST.platforms);
+  assert.strictEqual(MANIFEST.id, 'community.tiling');
+  assert(HTML.includes("var PLUGIN_ID = '" + MANIFEST.id + "'"), 'the window uses the manifest id');
+  assert(INDEX.includes("'" + MANIFEST.toolMenu[0].label + "'"));
+  assert(!/(ctx|pluginContext)\.log\(/.test(INDEX), 'no logging through the plugin context: it crashes the packaged app');
+  assert(fs.existsSync(path.join(ROOT, 'plugin', MANIFEST.icon)) && fs.existsSync(path.join(ROOT, 'plugin', MANIFEST.configUi)) && fs.existsSync(path.join(ROOT, 'plugin', MANIFEST.entry)));
+  assert(NOTES.startsWith("## What's Changed\n"), 'release notes are in ncSender\'s format');
+  NOTES.split('\n').filter((l) => l.startsWith('- ')).forEach((l) => assert(/^- \*\*[^*]+\*\*: .+\.$/.test(l), 'release note line: ' + l));
+  assert(!/`/.test(NOTES), 'no backticks in the release notes');
+  assert(NOTES.trim().endsWith('(https://raw.githubusercontent.com/Gedas-dev/ncsender-plugin-tiling/v' + MANIFEST.version + '/docs/window.gif)'), 'the animation is taken from this version\'s tag');
+  [...README.matchAll(/\]\((docs\/[^)]+|plugin\/[^)]+|LICENSE)\)|src="([^"]+)"/g)].forEach((m) => assert(fs.existsSync(path.join(ROOT, m[1] || m[2])), 'README names a file that exists: ' + (m[1] || m[2])));
+});
+
+test('files: the window only talks to ncSender, and sends one kind of machine command', () => {
+  const ui = HTML.replace(/\/\* TL-CORE-START[\s\S]*?\/\* TL-CORE-END \*\//, '');
+  const fetched = [...ui.matchAll(/(?:getJson|send)\((?:'(?:GET|POST|PUT)', )?'(\/api\/[^'?]+)/g)].map((m) => m[1]);
+  fetched.forEach((u) => assert(/^\/api\/(server-state|firmware|plugins\/|gcode-files\/(file|file\/save|load)|send-command)/.test(u), u));
+  const commands = [...ui.matchAll(/command: ([^,]+),/g)].map((m) => m[1]);
+  assert.strictEqual(commands.length, 1, 'one place sends a command');
+  assert(/^'G10 L20 P0 X' \+/.test(commands[0]), 'and it only sets X/Y zero: ' + commands[0]);
+  assert(!/\bM3\b|\bM4\b|\$H|G0 |G1 /.test(ui.replace(/<style>[\s\S]*?<\/style>/, '').replace(/>[^<]*</g, '><')), 'the window itself never sends a spindle or motion command');
+});
+
+console.log('\n' + passed + ' passed' + (process.exitCode ? ', some FAILED' : ''));
