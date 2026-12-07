@@ -43,6 +43,10 @@ test('analyze: size, heights and feeds are read from the program', () => {
   assert.strictEqual(an.zCutMin, -8);
   assert.strictEqual(an.inch, false);
   assert.strictEqual(an.hasZ, true);
+  const dots = [];
+  for (let i = 0; i < an.dots.length; i += 2) dots.push(an.dots[i] + ',' + an.dots[i + 1]);
+  ['100,400', '100,800', '100,1700'].forEach((d) => assert(dots.includes(d), 'the hole at ' + d + ' is kept for the picture'));
+  assert(an.dots.length >= 6 && an.dots.length % 2 === 0);
 });
 
 test('analyze: an inch program is measured in mm', () => {

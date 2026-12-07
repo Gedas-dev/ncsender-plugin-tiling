@@ -2,11 +2,11 @@
 
 ### Tiling for ncSender
 
-**Version 0.1.0** · [Download the latest release](https://github.com/Gedas-dev/ncsender-plugin-tiling/releases/latest)
+**Version 0.1.1** · [Download the latest release](https://github.com/Gedas-dev/ncsender-plugin-tiling/releases/latest)
 
 An [ncSender](https://github.com/siganberg/ncSender) plugin for cutting a program that is **longer than the machine bed**. It splits the loaded program into tiles along X or Y. You cut the first tile, move the material by the tile step, cut the next one, and so on.
 
-![The Tiling window: the tile length is set to 800 mm with a 20 mm overlap and registration marks are switched on, the picture shows three tiles with marks A and B on each tile edge. Create 3 tiles saves them and loads tile 1. Then tile 2 is loaded, the steps say to move the material 780 mm, and X/Y zero is set from mark A.](docs/window.gif)
+![The Tiling window: the tile length is set to 800 mm with a 20 mm overlap and registration marks are switched on, the picture shows the job from above, X to the right and Y up as in ncSender, with three tiles and marks A and B on each tile edge. Create 3 tiles saves them and loads tile 1. Then tile 2 is loaded, the steps say to move the material 780 mm, and X/Y zero is set from mark A.](docs/window.gif)
 
 - **Splits on the tile edge:** every cut that crosses an edge stops exactly on it in one tile and starts exactly there in the next. Arcs stay arcs with the same centre.
 - **Lifts and comes back safely:** at an edge the tool lifts to the safe height. On the way back it travels at the safe height, comes down fast to the "Rapid down to" height, and feeds down from there at the plunge feed.
@@ -26,7 +26,7 @@ An [ncSender](https://github.com/siganberg/ncSender) plugin for cutting a progra
 #### Cutting a long job
 
 1. Put the **start end** of the material on the machine and set work zero as you would for the whole program. The first tile uses the program's own coordinates, so the start of the job must be within reach.
-2. In the Tiling window choose the axis the job is too long along, and the **tile length**: how far your machine can cut along that axis in one go. The picture shows the tiles.
+2. In the Tiling window choose the axis the job is too long along, and the **tile length**: how far your machine can cut along that axis in one go. The picture shows the job from above with the tiles, X to the right and Y up, the same way round as ncSender's own view.
 3. Press **Create tiles**. The tiles are saved and tile 1 is loaded. Close the window and start the job.
 4. When tile 1 has finished, move the material by the step shown in the window, **towards the minus end of the axis**, keep it square, and clamp it.
 5. Open Tiling again and press **Load tile 2**. Line up as described below, close the window and start the job. Repeat for each tile.

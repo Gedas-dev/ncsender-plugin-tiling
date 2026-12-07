@@ -62,6 +62,16 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   await shot(w.page, '1-setup');
   const drawn = await w.page.evaluate(() => { const c = document.getElementById('tl-canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; });
   check('the preview is drawn', drawn > 5000, drawn);
+  // X to the right and Y up, as in ncSender: a job that is long along Y is drawn tall, tile 1 at the bottom.
+  const view = await w.page.evaluate(() => {
+    const c = document.getElementById('tl-canvas'), g = c.getContext('2d');
+    const px = (x, y) => Array.from(g.getImageData(Math.round(x), Math.round(y), 1, 1).data);
+    const nearest = (p) => { const cols = { blue: [74, 144, 226], orange: [245, 166, 35], green: [67, 160, 71] }; let best = 'none', d = 1e9; if (p[3] < 10) return best; for (const k in cols) { const e = Math.abs(cols[k][0] - p[0]) + Math.abs(cols[k][1] - p[1]) + Math.abs(cols[k][2] - p[2]); if (e < d) { d = e; best = k; } } return best; };
+    const x = c.width / 2 + 31, pad = 60, h = c.height - 2 * pad;
+    return { w: c.width, h: c.height, bottom: nearest(px(x, pad + h * 0.87)), middle: nearest(px(x, pad + h * 0.53)), top: nearest(px(x, pad + h * 0.07)) };
+  });
+  check('the picture is upright: taller than wide for a job that is long along Y', view.h > view.w, JSON.stringify(view));
+  check('Y points up: tile 1 is at the bottom, tile 3 at the top', view.bottom === 'blue' && view.middle === 'orange' && view.top === 'green', JSON.stringify(view));
   await type(w.page, '#tl-length', 'abc');
   check('a tile length that is not a number is refused', (await w.page.isDisabled('#tl-create')) && /Tile length is not a number/.test(await text(w.page, '#tl-errors')));
   await type(w.page, '#tl-length', '2500');

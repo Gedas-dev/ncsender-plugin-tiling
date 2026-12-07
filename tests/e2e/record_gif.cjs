@@ -18,7 +18,7 @@ const OUT = path.join(ROOT, 'docs', 'window.gif');
   const s = await new Sender({ files: { 'long sign.nc': P.sign() } }).listen();
   s.loadStored('long sign.nc');
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1000, height: 860 } });
+  const page = await browser.newPage({ viewport: { width: 1000, height: 1040 } });
   await page.goto(s.url);
   await page.waitForFunction(() => document.getElementById('tl-wait').hidden);
   const grab = async (ms) => {
