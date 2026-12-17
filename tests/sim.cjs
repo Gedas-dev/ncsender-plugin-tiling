@@ -17,7 +17,7 @@ function clean(raw) {
 }
 
 function run(text) {
-  const m = { scale: 1, abs: true, plane: 17, motion: null, feed: null, spindle: 0, s: null, tool: 0,
+  const m = { scale: 1, abs: true, plane: 17, motion: null, feed: null, spindle: 0, s: null, tool: 0, flood: false, mist: false, len: null, wcs: null,
     pos: [NaN, NaN, NaN], lineNo: 0 };
   const points = [];   // { x, y, z, rapid, feed (mm/min), spindle, s, tool, line, vertical, move }
   const errors = [];
@@ -33,7 +33,7 @@ function run(text) {
     const vertical = num(p0[0]) && num(p0[1]) && Math.abs(p0[0] - p1[0]) < 1e-9 && Math.abs(p0[1] - p1[1]) < 1e-9;
     const known = num(p0[0]) && num(p0[1]) && num(p1[0]) && num(p1[1]);
     const up = num(p0[2]) && num(p1[2]) ? p1[2] >= p0[2] : false;
-    const base = { rapid, feed: rapid ? null : m.feed * m.scale, spindle: m.spindle, s: m.s, tool: m.tool, line: m.lineNo, vertical, up, move: moveId };
+    const base = { rapid, feed: rapid ? null : m.feed * m.scale, spindle: m.spindle, s: m.s, tool: m.tool, flood: m.flood, mist: m.mist, len: m.len, wcs: m.wcs, line: m.lineNo, vertical, up, move: moveId, z0: p0[2], z1: p1[2] };
     if (!known) { points.push(Object.assign({ x: p1[0], y: p1[1], z: p1[2], fromUnknown: true }, base)); return; }
     if (path.length < 1e-9) return;   // a move to where the tool already is
     const n = Math.max(1, Math.ceil(path.length / STEP));
@@ -69,12 +69,18 @@ function run(text) {
         else if (k === 900) m.abs = true;
         else if (k === 910) m.abs = false;
         else if (k === 800) m.motion = null;
-        else if ([540, 550, 560, 570, 580, 590, 940, 400, 490, 430, 911, 610, 640].includes(k)) { /* nothing to follow */ }
+        else if (k >= 540 && k <= 590) m.wcs = x;
+        else if (k === 490) m.len = null;
+        else if (k === 430) m.len = 'H' + (words.find((w) => w[0] === 'H') || [])[1];
+        else if ([940, 400, 911, 610, 640].includes(k)) { /* nothing to follow */ }
         else errors.push('line ' + m.lineNo + ': G' + x + ' is not known to the test runner');
       } else if (l === 'M') {
-        if (x === 3 || x === 4) { m.spindle = x; events.push({ line: m.lineNo, kind: 'spindle-on', text: code }); }
+        if (x === 3 || x === 4) { m.spindle = x; events.push({ line: m.lineNo, kind: 'spindle-on', text: code, pos: m.pos.slice(), at: points.length }); }
         else if (x === 5) { m.spindle = 0; events.push({ line: m.lineNo, kind: 'spindle-off', text: code }); }
         else if (x === 6) { events.push({ line: m.lineNo, kind: 'toolchange', text: code }); m.pos = [NaN, NaN, NaN]; m.toolChange = true; }
+        else if (x === 7) m.mist = true;
+        else if (x === 8) m.flood = true;
+        else if (x === 9) m.flood = m.mist = false;
         else if (x === 2 || x === 30) end = true;
         else events.push({ line: m.lineNo, kind: 'm' + x, text: code });
       } else v[l] = x;
@@ -89,7 +95,7 @@ function run(text) {
       events.push({ line: m.lineNo, kind: g53 ? 'g53' : 'home', text: code, abs: m.abs });
       ['X', 'Y', 'Z'].forEach((a, k) => { if (a in v || (home && !hasAxis)) m.pos[k] = NaN; });
     } else if (dwell) {
-      events.push({ line: m.lineNo, kind: 'dwell', text: code });
+      events.push({ line: m.lineNo, kind: 'dwell', text: code, pos: m.pos.slice(), spindle: m.spindle, at: points.length });
     } else if (hasAxis || ((m.motion === 2 || m.motion === 3) && ('I' in v || 'J' in v || 'K' in v || 'R' in v))) {
       if (m.motion === null) { errors.push('line ' + m.lineNo + ': a move with no motion mode'); continue; }
       const p0 = m.pos.slice(), p1 = m.pos.slice();

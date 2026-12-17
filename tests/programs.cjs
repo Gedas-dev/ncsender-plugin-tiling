@@ -15,7 +15,7 @@ function sign(o) {
   p('M3 S18000');
   p('G4 P2');
   // outline, three depths
-  p('G0 X0 Y0');
+  p('G0 X0 Y0'); p('G0 Z5');
   for (const z of [-2, -4, -6]) {
     p('G1 Z' + z + ' F300');
     p('G1 X300 F1500'); p('G1 Y2000'); p('G1 X0'); p('G1 Y0');
@@ -115,7 +115,9 @@ function rng(seed) {
 }
 
 // A random program of lines, arcs, spirals, holes and rapids on a W x H area. axis: the long way.
-function random(seed, axis) {
+// more: also coolant, a tool with its length, work offset G55, a closing %, rapids that stay down in the
+// cut, and a first move with X, Y and Z together.
+function random(seed, axis, more) {
   const r = rng(seed);
   const W = 300, H = 1200 + Math.floor(r() * 1800);
   const L = [];
@@ -126,7 +128,12 @@ function random(seed, axis) {
   const p = (s) => L.push(s);
   const retract = r() < 0.5 ? 5 : 15;
   let x = 0, y = 0, z = 15;
-  p('G21 G90 G17'); p('G0 Z15'); p('M3 S' + (8000 + Math.floor(r() * 10) * 1000));
+  const q = rng(seed * 31 + 7);
+  if (more) p('%');
+  p('G21 G90 G17' + (more ? ' G55' : ''));
+  if (more) { p('T1 M6'); p('G43 H1'); }
+  if (more && q() < 0.5) { p('M3 S9000'); p('M8'); p('G0 ' + xy(round(r() * W), round(r() * H)) + ' Z15'); r(); }
+  else { p('G0 Z15'); p('M3 S' + (8000 + Math.floor(r() * 10) * 1000)); if (more) p(q() < 0.5 ? 'M8' : 'M7'); }
   const enter = () => {
     x = round(r() * W); y = round(r() * H);
     p('G0 Z' + (r() < 0.5 ? 15 : retract)); p('G0 ' + xy(x, y));
@@ -136,6 +143,8 @@ function random(seed, axis) {
   enter();
   const n = 25 + Math.floor(r() * 50);
   for (let i = 0; i < n; i++) {
+    if (more && q() < 0.08) { x = round(q() * W); y = round(Math.max(0, Math.min(H, y + (q() - 0.5) * 100))); p('G0 Z' + f(z + 0.5)); p('G0 ' + xy(x, y)); p('G1 Z' + f(z) + ' F200'); }
+    if (more && q() < 0.04) p(q() < 0.5 ? 'M9' : 'M8');
     const kind = r();
     const feed = ' F' + (600 + Math.floor(r() * 12) * 100);
     if (kind < 0.18) { p('G0 Z' + retract); if (retract < 15 && r() < 0.5) p('G0 Z15'); enter(); }
@@ -165,8 +174,26 @@ function random(seed, axis) {
       }
     }
   }
-  p('G0 Z15'); p('M5'); p('M30');
+  p('G0 Z15'); p('M5'); if (more) { p('M9'); p('%'); } else p('M30');
   return { text: L.join('\n') + '\n', length: H };
 }
 
-module.exports = { sign, noRapids, twoTools, laser, incremental, random, rng };
+// A long sign for the pictures: waves and rings with tool 1, holes at both ends with tool 2, then the outline.
+function showpiece() {
+  const L = ['(Long sign)', 'G21 G90 G17 G54', 'G53 G0 Z0', 'T1 M6', 'M3 S18000', 'G4 P3', 'M8', 'G0 Z15'];
+  const p = (t) => L.push(t);
+  [60, 240].forEach((x0, side) => {
+    p('G0 X' + x0 + ' Y120'); p('G0 Z3'); p('G1 Z-2 F300');
+    for (let y = 130; y <= 1880; y += 10) p('G1 X' + f(x0 + (side ? -1 : 1) * 35 * Math.sin((y - 120) / 110)) + ' Y' + y + ' F1800');
+    p('G0 Z15');
+  });
+  for (let y = 200; y <= 1800; y += 200) [55, 32].forEach((r) => { p('G0 X' + (150 + r) + ' Y' + y); p('G0 Z3'); p('G1 Z-2 F300'); p('G2 X' + (150 + r) + ' Y' + y + ' I-' + r + ' J0 F1500'); p('G0 Z15'); });
+  p('M9'); p('M5'); p('G53 G0 Z0'); p('T2 M6'); p('M3 S12000'); p('G4 P3'); p('G0 Z15');
+  [[40, 40], [260, 40], [40, 1960], [260, 1960]].forEach(([x, y]) => { p('G0 X' + x + ' Y' + y); p('G0 Z3'); p('G1 Z-12 F200'); p('G0 Z15'); });
+  p('G0 X20 Y0'); p('G0 Z3');
+  for (const z of [-4, -8, -12]) { p('G1 Z' + z + ' F300'); p('G1 X280 F1500'); p('G3 X300 Y20 I0 J20'); p('G1 Y1980'); p('G3 X280 Y2000 I-20 J0'); p('G1 X20'); p('G3 X0 Y1980 I0 J-20'); p('G1 Y20'); p('G3 X20 Y0 I20 J0'); }
+  p('G0 Z15'); p('M5'); p('M30');
+  return L.join('\n') + '\n';
+}
+
+module.exports = { showpiece, sign, noRapids, twoTools, laser, incremental, random, rng };

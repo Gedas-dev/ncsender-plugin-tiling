@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { chromium } = require('playwright');
+const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const { Sender } = require('./sim.cjs');
 const P = require('../programs.cjs');
 const { run } = require('../sim.cjs');
@@ -42,7 +42,7 @@ async function type(page, sel, value) { await page.fill(sel, String(value)); }
 const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch().catch(() => chromium.launch({ channel: 'chrome' }));   // its own Chromium, or else the installed Chrome
   const SIGN = P.sign();
   let s, w;
 
@@ -158,7 +158,7 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   s.job.status = null; s.mpos = [-500, -700, -20];
   await w.page.click('#tl-zero');
   await w.page.waitForFunction(() => !document.getElementById('tl-run-ok').hidden || !document.getElementById('tl-run-warn').hidden);
-  check('idle: one G10 L20 is sent for X and Y only', JSON.stringify(s.commands) === JSON.stringify(['G10 L20 P0 X10 Y10']), s.commands);
+  check('idle: one G10 L20 is sent for X and Y only', JSON.stringify(s.commands) === JSON.stringify(['G21 G10 L20 P0 X10 Y10']), s.commands);
   check('the work offset now puts mark A under the bit', s.wco[0] === -510 && s.wco[1] === -710 && s.wco[2] === -60, s.wco);
   check('no page errors (marks)', w.errors.length === 0, w.errors);
   await w.page.close();
@@ -214,7 +214,7 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   check('nonsense settings and no firmware: the window opens with defaults', (await visible(w.page, '#tl-setup')) && (await w.page.inputValue('#tl-length')) === '600' && (await w.page.inputValue('#tl-overlap')) === '0' && !(await w.page.isChecked('#tl-align-marks')));
   check('no page errors (nonsense settings)', w.errors.length === 0, w.errors);
   await w.page.close();
-  s.fail.firmware = false; s.fw['32'] = '1'; s.settings = {};
+  s.fail.firmware = false; s.fw['32'] = '1'; s.settings = {}; s.files['engrave.nc'] = P.laser(); s.loadStored('engrave.nc');
   w = await open(browser, s);
   check('laser mode: the heights are hidden', !(await visible(w.page, '#tl-heights-card')));
   await type(w.page, '#tl-length', '800');
@@ -224,7 +224,7 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   await w.page.click('#tl-axis-x');
   check('switching to X takes the X travel', (await w.page.inputValue('#tl-length')) === '830' && /One tile|fits in one tile/.test((await text(w.page, '#tl-summary')) + (await text(w.page, '#tl-warnings'))));
   await w.page.close();
-  s.fw['32'] = '0'; s.settings = {}; s.wco = [-840, -700, -60]; s.update = { hasUpdate: true, currentVersion: '0.1.0', latestVersion: '0.2.0', releaseNotes: "## What's Changed\n### New Features\n- **Tiles**: something new." };
+  s.loadStored('sign.nc'); s.fw['32'] = '0'; s.settings = {}; s.wco = [-840, -700, -60]; s.update = { hasUpdate: true, currentVersion: '0.1.0', latestVersion: '0.2.0', releaseNotes: "## What's Changed\n### New Features\n- **Tiles**: something new." };
   w = await open(browser, s);
   await type(w.page, '#tl-length', '800');
   await w.page.click('#tl-create');
@@ -254,12 +254,85 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
     await w.page.waitForFunction(() => /Tile 2 of 3 is loaded/.test(document.getElementById('tl-steps-title').textContent));
     check(tag + ': the tile list does not scroll sideways', await noSideScroll(w.page));
     await shot(w.page, '7-run-' + tag);
-    await w.page.click('#tl-close-2');
+    await w.page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    check(tag + ': Close is in view and every button has the standard size', await w.page.evaluate(() => {
+      const b = document.getElementById('tl-close').getBoundingClientRect(), at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return at && at.id === 'tl-close' && [...document.querySelectorAll('#tl-root button')].filter((x) => x.offsetParent && x.offsetHeight < 44).length === 0;
+    }));
+    await w.page.click('#tl-close');
     const closed = await w.page.waitForFunction(() => window.__closed === 1, null, { timeout: 3000 }).then(() => true, () => false);
     check(tag + ': Close asks ncSender to close the window', closed && w.errors.length === 0, w.errors);
     await w.page.close();
     s.stop();
   }
+
+  // 8. Bugs fixed in 0.2.0, in the real window.
+  const LINE = (head) => head + '\nG0 Z15\nM3 S9000\nG0 X0 Y0\nG1 Z-1 F100\nG1 Y2000 F500\nG0 Z15\nM5\nM30\n';
+  const marks = { axis: 'y', tileLength: 800, marks: true, markA: 0, markB: 100, markZ: -0.5, job: { path: 'a.nc', name: 'a.nc' } };
+  const toTile2 = async () => {
+    await w.page.click('#tl-create'); await w.page.waitForFunction(() => !document.getElementById('tl-run').hidden);
+    await w.page.click('#tl-load-next'); await w.page.waitForFunction(() => /Tile 2 of 3 is loaded/.test(document.getElementById('tl-steps-title').textContent));
+  };
+  const zero = async (sel) => { await w.page.click('#tl-zero'); await w.page.waitForFunction((q) => !document.querySelector(q).hidden, sel, { timeout: 9000 }); return text(w.page, sel); };
+  // an inch program left the controller in inches, and the program ends in G54 but works in G55
+  s = await new Sender({ files: { 'a.nc': LINE('G20 G90 G55').replace(/Z15/g, 'Z0.6').replace('Y2000', 'Y78') }, settings: marks }).listen();
+  s.loadStored('a.nc'); s.wco = [-600, -900, -60]; w = await open(browser, s); await toTile2();
+  check('G55 program: the first step names G55 only where it matters, and no travel claim is made from G54', !(await visible(w.page, '#tl-run-warn')));
+  s.inch = true; s.mpos = [-500, -1230, -20];
+  const said = await zero('#tl-run-ok');
+  check('zero after an inch program in G55: mm, and into G55', JSON.stringify(s.commands) === JSON.stringify(['G21 G55 G10 L20 P2 X0 Y0']) && s.wco[0] === -500 && s.wco[1] === -1230 && /zero is set/.test(said), s.commands);
+  // refused and skipped commands are answered with 200
+  s.reply = { status: 'error', message: 'error:9' };
+  check('a zero the controller refuses is told, not called set', /Zero was not changed.*error:9/.test(await zero('#tl-run-bad')));
+  s.reply = { status: 'skipped', reason: 'plugin' };
+  await w.page.click('#tl-zero'); await w.page.waitForFunction(() => /\(plugin\)/.test(document.getElementById('tl-run-bad').textContent));
+  check('a zero that ncSender skips is told too', !(await visible(w.page, '#tl-run-ok')));
+  s.reply = null; s.frozen = true; s.mpos = [-400, -600, -20];
+  check('a zero that ncSender does not show is not called set', /does not show it yet/.test(await zero('#tl-run-warn')) && !(await visible(w.page, '#tl-run-ok')));
+  check('no page errors (zero)', w.errors.length === 0, w.errors);
+  await w.page.close(); s.stop();
+  // nothing can be changed while the tiles are made
+  s = await new Sender({ files: { 'a.nc': LINE('G21 G90') }, settings: { axis: 'y', tileLength: 800 } }).listen();
+  s.loadStored('a.nc'); s.saveMs = 300; w = await open(browser, s);
+  await w.page.click('#tl-create'); await w.page.waitForTimeout(200);
+  check('while the tiles are made every field and button of the settings is locked, Close is not', await w.page.evaluate(() => [...document.querySelectorAll('#tl-setup input, #tl-setup button')].every((x) => x.disabled) && !document.getElementById('tl-close').disabled));
+  await w.page.evaluate(() => { const o = document.getElementById('tl-overlap'); o.value = '100'; o.dispatchEvent(new Event('input')); });
+  await w.page.waitForFunction(() => !document.getElementById('tl-run').hidden);
+  check('a change that comes in anyway does not reach the saved step', s.settings.session.step === 800 && s.settings.overlap === 0 && /moved 800 mm/.test(s.files['Tiles/a/a_tile2of3.nc']), JSON.stringify(s.settings));
+  await w.page.click('#tl-again'); await w.page.waitForFunction(() => !document.getElementById('tl-setup').hidden);
+  check('afterwards the settings can be changed again', await w.page.isEnabled('#tl-length') && await w.page.isEnabled('#tl-axis-x'));
+  s.fail.save = true; await w.page.click('#tl-create'); await w.page.waitForFunction(() => /were not created/.test(document.getElementById('tl-errors').textContent));
+  check('also after a failed save', await w.page.isEnabled('#tl-length') && await w.page.isEnabled('#tl-create'));
+  await w.page.close(); s.stop();
+  // marks of the last job
+  s = await new Sender({ files: { 'b.nc': LINE('G21 G90') }, settings: Object.assign({ safeZ: 40 }, marks) }).listen();
+  s.loadStored('b.nc'); w = await open(browser, s);
+  check('another program: no marks or heights of the last one, and the depth is asked again', (await w.page.inputValue('#tl-mark-z')) === '' && (await w.page.inputValue('#tl-safe')) === '' && (await w.page.inputValue('#tl-length')) === '800' && await w.page.isDisabled('#tl-create'));
+  await w.page.close(); s.stop();
+  // a tile with nothing to cut between two others, with marks
+  s = await new Sender({ files: { 'a.nc': 'G21 G90\nG0 Z15\nM3 S9000\nG0 X10 Y10\nG1 Z-5 F100\nG0 Z15\nG0 X10 Y1700\nG1 Z-5 F100\nG0 Z15\nM5\nM30\n' }, settings: marks }).listen();
+  s.loadStored('a.nc'); w = await open(browser, s);
+  check('a tile with only marks is named', /Tile 2: .*only the marks for the next tile/.test(await text(w.page, '#tl-tile-list')), await text(w.page, '#tl-tile-list'));
+  check('the heights that will be used are shown', /lift to Z 15, rapid down to Z 15, then down at 100 mm\/min/.test(await text(w.page, '#tl-heights-now')), await text(w.page, '#tl-heights-now'));
+  await shot(w.page, '8-marks-only');
+  await toTile2();
+  check('it is saved, loaded and explained', /only makes the two registration marks/.test(await text(w.page, '#tl-steps')) && await visible(w.page, '#tl-zero-row') && Object.keys(s.files).length === 4);
+  await w.page.close(); s.stop();
+  // tiles that an earlier version made
+  s = await new Sender({ files: { 'a.nc': LINE('G21 G90'), 'Tiles/a/a_tile1of2.nc': 'G21', 'Tiles/a/a_tile2of2.nc': 'G21' }, settings: { axis: 'y', tileLength: 1000, session: { source: 'a.nc', sourcePath: 'a.nc', folder: 'Tiles/a', axis: 1, step: 1000, length: 1000, marks: true, wcs: '55</b><i>', tiles: [{ path: 'Tiles/a/a_tile1of2.nc', lo: 0, hi: 1000, arrive: [] }, { path: 'Tiles/a/a_tile2of2.nc', lo: 1000, hi: 2000, arrive: [['M3', 1], [2, 3]] }], current: 0 } } }).listen();
+  s.loadStored('Tiles/a/a_tile2of2.nc'); w = await open(browser, s);
+  check('tiles of an earlier version: says to make them again', /made by an earlier version/.test(await text(w.page, '#tl-run-warn')));
+  check('nonsense in a saved tile list is not shown or sent', !(await visible(w.page, '#tl-zero-row')) && w.errors.length === 0 && !(await w.page.$('#tl-steps i')));
+  await w.page.click('#tl-again'); await w.page.waitForFunction(() => !document.getElementById('tl-setup').hidden);
+  await w.page.click('#tl-create'); await w.page.waitForFunction(() => !document.getElementById('tl-run').hidden);
+  check('made again: the warning is gone', !(await visible(w.page, '#tl-run-warn')), await text(w.page, '#tl-run-warn'));
+  await w.page.close(); s.stop();
+  // a router job with the controller in laser mode
+  s = await new Sender({ files: { 'sign.nc': SIGN }, fw: { 32: '1' } }).listen(); s.loadStored('sign.nc'); w = await open(browser, s);
+  await type(w.page, '#tl-length', '800');
+  check('laser mode with a router job: refused, with the setting to change', await w.page.isDisabled('#tl-create') && /set \$32 to 0/.test(await text(w.page, '#tl-errors')));
+  await shot(w.page, '9-laser-router');
+  await w.page.close(); s.stop();
 
   await browser.close();
   console.log('\n' + (count - failed) + ' of ' + count + ' window checks passed');

@@ -101,6 +101,11 @@ test('sign: with an overlap, with machine moves at the end, and with arcs in a v
   checkTiling(TL, P.sign({ arcsInVerticalPlane: true, park: true }), { axis: 'y', tileLength: 640, overlap: 25 });
 });
 
+test('the sign of the animation: two tools, G54, machine moves and coolant, along Y and X, with marks', () => {
+  checkTiling(TL, P.showpiece(), { axis: 'y', tileLength: 800, overlap: 20, marks: true, markA: 10, markB: 290, markZ: -0.5 });
+  checkTiling(TL, P.showpiece(), { axis: 'x', tileLength: 150, overlap: 20 });
+});
+
 test('sign: tiles across X, short tiles, and a higher safe height', () => {
   checkTiling(TL, P.sign(), { axis: 'x', tileLength: 110 });
   checkTiling(TL, P.sign(), { axis: 'y', tileLength: 333.3, overlap: 3.3 });
@@ -316,6 +321,207 @@ test('marks: refused when too deep, without positions, or with only one tile', (
   assert.strictEqual(one.marks, false);
 });
 
+// ---------- one test for each bug that was fixed in 0.2.0 ----------
+const J = (...l) => l.join('\n') + '\n';
+const Y600 = { axis: 'y', tileLength: 600 };
+const gOf = (text, settings, opts) => tiles(text, settings, opts).out.map((t) => codeLines(t.gcode));
+const lasers = { planOpts: { laser: true } };
+
+test('random programs with coolant, tool length, G55, stay-down rapids and a first move in X, Y and Z: 40 of them', () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const axis = seed % 3 === 0 ? 'x' : 'y', prog = P.random(seed, axis, true), r = P.rng(seed * 977);
+    const settings = { axis, tileLength: Math.round(250 + r() * 700), overlap: r() < 0.5 ? 0 : Math.round(r() * 60) };
+    try { checkTiling(TL, prog.text, settings); }
+    catch (e) { e.message = 'seed ' + seed + ' ' + JSON.stringify(settings) + ': ' + e.message; throw e; }
+  }
+});
+
+test('laser mode: a router job is refused with the setting to change, not cut without its lifts', () => {
+  const router = J('G21 G90', 'G0 Z15', 'M3 S18000', 'G0 X0 Y0', 'G0 Z5', 'G1 Z-3 F300', 'G1 X100 F1500', 'G1 Y1000', 'G0 Z15', 'G0 X200 Y10', 'G0 Z5', 'G1 Z-3 F300', 'G1 Y500', 'G0 Z15', 'M5', 'M30');
+  const pl = TL.plan(TL.analyze(router), Y600, { laser: true });
+  assert.strictEqual(pl.ok, false);
+  assert(/laser mode \(\$32 = 1\)/.test(pl.errors.join(' ')) && /set \$32 to 0/.test(pl.errors.join(' ')));
+  assert.strictEqual(TL.plan(TL.analyze(router), Y600).ok, true, 'without laser mode it is tiled');
+  assert.strictEqual(TL.plan(TL.analyze(P.sign()), Y800, { laser: true }).ok, false);
+  // M4 on, rapids up and down: a laser over a clamp. Its lifts are kept, as rapids.
+  const lift = J('G21 G90', 'G0 Z20', 'M4 S500', 'G0 X0 Y0', 'G0 Z2', 'G1 Y1000 F1500', 'G0 Z20', 'G0 X50 Y900', 'G0 Z2', 'G1 Y100', 'G0 Z20', 'M5', 'M30');
+  const c = checkTiling(TL, lift, Y600, lasers);
+  assert.strictEqual(c.pl.safeZ, 20);
+  const fedDown = lift.replace(/G0 Z2$/gm, 'G1 Z2 F500');
+  const d = checkTiling(TL, fedDown, Y600, lasers);
+  assert(/^G0 Z2$/m.test(d.tiles[1].made.gcode), 'M4 is a laser: not refused, and brought down with a rapid at the edge');
+  c.tiles.forEach((t) => { assert(!/^G1 Z/m.test(t.made.gcode), 'never a feed down with the beam on'); assert(/^G0 Z20$/m.test(t.made.gcode)); assert(!/^G4/m.test(t.made.gcode)); });
+});
+
+test('laser: a start or a wait for a path outside the tile never burns in one place', () => {
+  const each = J('G21 G90', 'G0 X0 Y0', 'M3 S500', 'G4 P0.5', 'G1 Y100 F1000', 'M5', 'G0 X0 Y700', 'M3 S500', 'G4 P0.5', 'G1 Y800 F1000', 'M5', 'G0 X50 Y500', 'M3 S500', 'G4 P0.5', 'G1 Y900 F1000', 'M5', 'M30');
+  const g = gOf(each, Y600, { laser: true });
+  checkTiling(TL, each, Y600, lasers);
+  assert.strictEqual(g[0].filter((l) => /^M3 /.test(l)).length, 2, 'tile 1 has two of the three paths');
+  assert.strictEqual(g[0].filter((l) => /^G4/.test(l)).length, 2);
+  // the path that comes in over the edge starts the laser at the edge
+  const at = g[1].lastIndexOf('M3 S500');
+  assert(/^G0 X50 Y0/.test(g[1][at - 1]), g[1][at - 1]); assert.strictEqual(g[1][at + 1], 'G4 P0.5');
+  // the laser on all the time and only a wait before each path
+  const wait = J('G21 G90', 'M3 S500', 'G0 X0 Y0', 'G4 P0.5', 'G1 Y100 F1000', 'G0 X0 Y700', 'G4 P0.7', 'G1 Y800', 'M5', 'M30');
+  const w = gOf(wait, Y600, { laser: true });
+  assert.deepStrictEqual(plain(w.map((t) => t.filter((l) => /^G4/.test(l)))), [['G4 P0.5'], ['G4 P0.7']]);
+  assert(/^G0 X0 Y100/.test(w[1][w[1].indexOf('G4 P0.7') - 1]));
+  // a wait at the start of a path that only comes in over the edge is not repeated at the edge
+  const over = gOf(wait.replace('M5\n', 'G0 X50 Y500\nG4 P0.9\nG1 Y900\nM5\n'), Y600, { laser: true });
+  assert(over[0].includes('G4 P0.9') && !over[1].includes('G4 P0.9'));
+  // a start that was switched off again is forgotten
+  const off = gOf(J('G21 G90', 'G0 Z15', 'G0 X0 Y900', 'G0 Z2', 'M3 S500', 'G4 P1', 'M5', 'G0 Z15', 'M3 S900', 'G0 X0 Y0', 'G0 Z2', 'G1 Z-1 F100', 'G1 Y950', 'G0 Z15', 'M5', 'M30'), Y600)[0];
+  assert(!off.some((l) => /S500|G4/.test(l)) && off.includes('M3 S900'), off.join(' | '));
+  // put back after a tool that is left out: over the cut, not where the tool change was
+  const two = gOf(J('G21 G90', 'T1 M6', 'M3 S500', 'G0 X0 Y900', 'G1 Y1000 F900', 'T2 M6', 'G0 X30 Y0', 'G1 Y1000', 'M5', 'M30'), Y600, { laser: true })[0];
+  assert.strictEqual(two[two.indexOf('M3 S500') - 1].slice(0, 9), 'G0 X30 Y0');
+});
+
+test('a torch that starts low over each path starts there, at its own height, and nowhere else', () => {
+  const text = J('G21 G90', 'G0 Z15', 'G0 X0 Y0', 'G0 Z4', 'M3', 'G4 P0.5', 'G1 Z1.5 F1000', 'G1 Y100', 'M5', 'G0 Z15', 'G0 X0 Y700', 'G0 Z4', 'M3', 'G4 P0.5', 'G1 Z1.5', 'G1 Y800', 'M5', 'G0 Z15', 'M30');
+  checkTiling(TL, text, Y600);
+  const g = gOf(text, Y600);
+  g.forEach((t) => assert.strictEqual(t.filter((l) => l === 'M3').length, 1));
+  assert.deepStrictEqual(g[1].slice(g[1].indexOf('M3') - 2, g[1].indexOf('M3') + 3), ['G0 X0 Y100', 'G0 Z4', 'M3', 'G4 P0.5', 'G1 Z1.5 F1000']);
+});
+
+test('a speed change deep in a slot outside the tile does not bring the tool down that deep somewhere else', () => {
+  const text = J('G21 G90', 'G0 Z15', 'M3 S9000', 'G0 X0 Y900', 'G0 Z2', 'G1 Z-6 F100', 'G1 Y1000 F900', 'M3 S12000', 'G4 P1', 'G1 Y900', 'G0 Z15', 'G0 X50 Y0', 'G0 Z2', 'G1 Z-1 F100', 'G1 Y300 F900', 'G0 Z15', 'M5', 'M30');
+  const r = checkTiling(TL, text, Y600);
+  assert.strictEqual(r.tiles[0].made.stats.min[2], -1);
+  const g = gOf(text, Y600)[0]; assert.strictEqual(g[g.indexOf('M3 S12000') - 1], 'G0 Z2', 'changed above the material');
+});
+
+test('a router spindle that starts at the safe height starts there and runs before the tool goes down', () => {
+  const text = J('G21 G90', 'G0 Z15', 'G0 X0 Y900', 'M3 S9000', 'G4 P3', 'G0 X0 Y0', 'G0 Z2', 'G1 Z-2 F100', 'G1 Y1000 F900', 'G0 Z15', 'M5', 'M30');
+  checkTiling(TL, text, Y600);
+  gOf(text, Y600).forEach((t) => { const on = t.indexOf('M3 S9000'); assert(on > 0 && t[on + 1] === 'G4 P3'); assert(on < t.findIndex((l) => /^G1 Z/.test(l))); });
+  const g1 = gOf(text, Y600)[0]; assert(g1.indexOf('M3 S9000') < g1.findIndex((l) => /^G0 X/.test(l)), 'up at the safe height it starts where the tool is');
+});
+
+test('"rapid down to" is never below a height the program feeds down from', () => {
+  const stay = ['G21 G90', 'G0 Z15', 'M3 S1000', 'G0 X0 Y0', 'G0 Z2', 'G1 Z-6 F100', 'G1 Y1000 F900', 'G0 Z-5.5', 'G0 X3 Y995', 'G1 Z-6 F100', 'G1 Y0 F900', 'G0 Z15', 'M5', 'M30'];
+  let an = TL.analyze(J(...stay));
+  assert.strictEqual(an.safeZ, 15); assert.strictEqual(an.plungeFrom, 2, 'not the rapid inside the slot at Z -5.5');
+  checkTiling(TL, J(...stay), Y600);
+  // the same with a ramp in
+  const ramp = J(...stay.slice(0, 5), 'G1 Z0 F100', 'G1 Y20 Z-6', ...stay.slice(6));
+  assert.strictEqual(TL.analyze(ramp).plungeFrom, 2); checkTiling(TL, ramp, Y600);
+  // a peck that goes back down fast inside its own hole
+  const peck = J('G21 G90', 'G0 Z15', 'G0 X0 Y0', 'G0 Z2', 'G1 Z-3 F100', 'G0 Z2', 'G0 Z-2.5', 'G1 Z-6', 'G0 Z15', 'G0 X0 Y900', 'G0 Z2', 'G1 Z-3 F100', 'G0 Z15', 'M30');
+  assert.strictEqual(TL.analyze(peck).plungeFrom, 2); checkTiling(TL, peck, Y600);
+  // rapids across only inside the cut: the safe height is where the program came down from
+  an = TL.analyze(J('G21 G90', 'G0 X0 Y0', 'G0 Z5', 'G1 Z-1 F100', 'G1 Y900', 'G0 Z-0.5', 'G0 X3', 'G1 Z-1', 'G1 Y0', 'G0 Z5', 'M30'));
+  assert.strictEqual(an.safeZ, 5); assert.strictEqual(an.plungeFrom, 5);
+  // a cut that climbs above the height it started from
+  an = TL.analyze(J('G21 G90', 'G0 Z15', 'G0 X0 Y0', 'G0 Z2.5', 'G1 Z1 F100', 'G1 Y900 Z3', 'G0 Z15', 'M30'));
+  assert.strictEqual(an.plungeFrom, 15);
+  // fed down from a height nobody knows: nothing lower than the safe height is taken
+  an = TL.analyze(J('G21 G90', 'G0 X0 Y0', 'G1 Z-1 F100', 'G1 Y900', 'G0 Z5', 'G0 X50 Y0', 'G0 Z1', 'G1 Z-1', 'G1 Y900', 'G0 Z5', 'M30'));
+  assert.strictEqual(an.plungeFrom, 5);
+});
+
+test('a program that never lifts asks for a safe height and keeps its first pass', () => {
+  const text = J('G21 G90', 'M3 S1000', 'G1 Z-1 F100', 'G1 X0 Y0 F500', 'G1 Y1000', 'G1 X50', 'G1 Y0', 'G1 X0', 'G1 Z-2 F100', 'G1 Y1000 F500', 'G1 X50', 'G1 Y0', 'G1 X0', 'M5', 'M30');
+  const an = TL.analyze(text);
+  assert.strictEqual(an.feedTravel, false); assert.strictEqual(an.safeZ, null);
+  assert(/Enter the safe height/.test(TL.plan(an, Y600).errors.join(' ')));
+  const r = checkTiling(TL, text, Object.assign({ safeZ: 10, plungeFrom: 10 }, Y600));
+  assert(/Z-1\b/.test(r.tiles[1].made.gcode) && /Z-2\b/.test(r.tiles[1].made.gcode), 'both passes are in tile 2');
+  // the same, but it comes back up to the first depth: still in the material
+  assert.strictEqual(TL.analyze(text.replace('M5\n', 'G1 Z-1\nG1 Y500\nM5\n')).feedTravel, false);
+  // a slope: its highest point is a cut, not a height to travel at
+  assert.strictEqual(TL.analyze(J('G21 G90', 'G1 Z-1 F100', 'G1 X0 Y0', 'G1 Y500 Z0', 'G1 Y1000 Z-1', 'M30')).safeZ, null);
+  assert.strictEqual(TL.analyze(J('G21 G90', 'G0 X0 Y0', 'G0 Z2', 'G1 Y20 Z-6 F100', 'G1 Y1000', 'G0 Z2', 'M30')).safeZ, 2, 'a ramp in from a height it came to with a rapid is fine');
+  // zero on the spoilboard: the first pass is above Z 0
+  const up = TL.analyze(text.replace(/Z-1/g, 'Z10').replace(/Z-2/g, 'Z5'));
+  assert.strictEqual(up.feedTravel, false); assert.strictEqual(up.safeZ, null);
+});
+
+test('a first move with X, Y and Z together still lifts first', () => {
+  const text = J('G21 G90', 'M3 S1000', 'G0 X10 Y10 Z15', 'G1 Z-2 F100', 'G1 Y1000 F500', 'G0 Z15', 'M5', 'M30');
+  checkTiling(TL, text, Y600);
+  gOf(text, Y600).forEach((t) => assert(t.indexOf('G0 Z15') > 0 && t.indexOf('G0 Z15') < t.findIndex((l) => /^G0 X/.test(l)), t.join(' | ')));
+});
+
+test('a program that starts with one rapid and travels with feed moves is tiled', () => {
+  const text = J('G21 G90', 'G0 X0 Y0', 'G0 Z15', 'M3 S1000', 'G1 Z5 F1000', 'G1 Z-2 F300', 'G1 Y1000 F900', 'G1 Z15 F1000', 'G1 X50', 'G1 Z-2 F300', 'G1 Y0 F900', 'G1 Z15', 'M5', 'M30');
+  const r = checkTiling(TL, text, Y600);
+  assert.strictEqual(r.an.safeZ, 15); assert.strictEqual(r.an.feedTravel, true);
+  // two cutting heights with rapids all through: the upper one is a cut, not travel
+  assert.strictEqual(TL.analyze(J('G21 G90', 'M4 S500', 'G0 X0 Y0 Z10', 'G1 Y100 F900', 'G0 Z5', 'G1 X50', 'G0 Z10', 'G0 X90', 'G1 Y0', 'M5')).feedTravel, false);
+});
+
+test('a tool that is left out leaves nothing behind: no length, no spindle on a line with G54, no lift', () => {
+  const text = J('G21 G90', 'T1 M6', 'M3 S9000', 'G0 G43 H1 Z15', 'G0 X0 Y0', 'G1 Z-1 F100', 'G1 Y100 F500', 'G0 Z15', 'M5', 'G53 G0 Z0',
+    'G17 T2 M6', 'G54 M3 S5000', 'G0 G43 H2 Z15', 'G0 X0 Y0', 'G1 Z-1 F100', 'G1 Y1000 F500', 'G0 Z15', 'M5', 'T3 M6', 'G55', 'G54 M3 S7000', 'G0 G43 H3 Z15', 'G0 X0 Y50', 'G1 Z-1 F100', 'G1 Y60', 'G0 Z15', 'M5', 'M30').replace('G55\n', '');
+  checkTiling(TL, text, Y600);
+  const t2 = gOf(text, Y600)[1];
+  assert(!t2.some((l) => /H1|H3|S9000|S7000|T1|T3/.test(l)), t2.join(' | '));
+  assert(t2.includes('G54'), 'the work offset on the same line is kept');
+  assert(t2.includes('G43 H2'));
+  assert(t2.indexOf('G0 Z15') > t2.indexOf('G43 H2'), 'no lift before the tool is there');
+  // a length set with the first tool and used on: put back after the tool change
+  const on = J('G21 G90', 'T1 M6', 'G43 H1', 'G0 Z15', 'G0 X0 Y900', 'G1 Z-1 F100', 'G1 Y1000', 'G0 Z15', 'T2 M6', 'G0 Z15', 'G0 X0 Y0', 'G1 Z-1 F100', 'G1 Y1000', 'G0 Z15', 'M30');
+  checkTiling(TL, on, Y600);
+  const o1 = gOf(on, Y600)[0]; assert.strictEqual(o1[o1.indexOf('T2 M6') + 1], 'G43 H1');
+  assert(!gOf(on.replace('T2 M6', 'G49\nT2 M6'), Y600)[0].includes('G43 H1'), 'switched off before: not put back');
+});
+
+test('coolant is on at every cut that had it, also when it was switched on before or with a tool that is left out', () => {
+  const before = J('G21 G90', 'M8', 'T1 M6', 'M3 S1000', 'G0 Z15', 'G0 X0 Y0', 'G1 Z-1 F100', 'G1 Y1000 F500', 'G0 Z15', 'M9', 'M5', 'M30');
+  checkTiling(TL, before, Y600);
+  gOf(before, Y600).forEach((t) => assert(t.indexOf('M8') > 0 && t.indexOf('M8') < t.findIndex((l) => /^G1 Z/.test(l))));
+  const skipped = J('G21 G90', 'T1 M6', 'M3 S1000', 'M7', 'G0 Z15', 'G0 X0 Y900', 'G1 Z-1 F100', 'G1 Y1000 F500', 'G0 Z15', 'T2 M6', 'G0 Z15', 'G0 X0 Y0', 'G1 Z-1 F100', 'G1 Y1000 F500', 'G0 Z15', 'M9', 'M5', 'M30');
+  checkTiling(TL, skipped, Y600);
+  const t1 = gOf(skipped, Y600)[0]; assert.strictEqual(t1.filter((l) => l === 'M7').length, 1);
+  const off = gOf(skipped.replace('T2 M6', 'M9\nT2 M6'), Y600)[0]; assert(!off.includes('M7'), 'switched off again before: not put back');
+});
+
+test('the last lift comes before a closing %, not after it', () => {
+  const g = gOf(J('%', 'G21 G90', 'G0 Z15', 'G0 X0 Y0', 'G1 Z-2 F100', 'G1 Y1000 F500', '%'), Y600)[0];
+  assert.deepStrictEqual(g.slice(-2), ['G0 Z15', '%']); assert.strictEqual(g[0], '%');
+});
+
+test('marks: a tile with nothing to cut still makes the marks for the next one, with the spindle on', () => {
+  const text = J('G21 G90', 'T1 M6', 'M3 S9000', 'G0 Z15', 'G0 X10 Y10', 'G1 Z-5 F100', 'G0 Z15', 'G0 X10 Y1900', 'G1 Z-5 F100', 'G0 Z15', 'M5', 'M30');
+  const s = { axis: 'y', tileLength: 600, marks: true, markA: 0, markB: 50, markZ: -1 };
+  const r = tiles(text, s);
+  assert.deepStrictEqual(plain(r.pl.tiles.map((t) => [t.empty, t.marksOnly])), [[false, false], [false, true], [false, true], [false, false]]);
+  assert.deepStrictEqual(plain(r.out.map((t) => t.stats.marks)), [2, 2, 2, 0]);
+  r.out.slice(0, 3).forEach((t, k) => {
+    const T = run(t.gcode), cuts = T.points.filter((p) => !p.rapid && p.z < 0);
+    assert.deepStrictEqual(T.errors, []); assert(cuts.length && cuts.every((p) => p.spindle === 3), 'spindle on in tile ' + (k + 1));
+    assert(T.final.spindle === 0 && T.final.pos[2] === 15);
+    // each mark is where the next tile says it is
+    r.pl.tiles[k + 1].arrive.forEach((m) => assert(cuts.some((p) => Math.hypot(p.x - m[0], p.y - r.pl.step - m[1]) < 0.01), 'mark for tile ' + (k + 2)));
+  });
+  assert.deepStrictEqual(plain(tiles(text, { axis: 'y', tileLength: 600 }).pl.sections.map((x) => Object.keys(x).length)), [1, 0, 0, 1], 'without marks those tiles stay empty');
+});
+
+test('zero: always in mm, and in the work offset the program uses', () => {
+  assert.strictEqual(TL.zeroCommand(null, 10, 10.5), 'G21 G10 L20 P0 X10 Y10.5');
+  assert.strictEqual(TL.zeroCommand(54, 0, 0), 'G21 G54 G10 L20 P1 X0 Y0');
+  assert.strictEqual(TL.zeroCommand(55, -1.25, 3), 'G21 G55 G10 L20 P2 X-1.25 Y3');
+  assert.strictEqual(TL.zeroCommand(59, 1, 1), 'G21 G59 G10 L20 P6 X1 Y1');
+  assert.strictEqual(TL.zeroCommand(59.3, 1, 1), 'G21 G59.3 G10 L20 P9 X1 Y1');
+  assert.strictEqual(TL.zeroCommand('54; M3', 1, 1), 'G21 G10 L20 P0 X1 Y1', 'nonsense from saved settings is not sent');
+  assert.strictEqual(TL.analyze('G21 G90 G55\nG0 X0 Y0\nG1 Y50 F100\n').wcs, 55);
+  assert.strictEqual(TL.analyze('G21 G90\nG0 X0 Y0\nG1 Y50 F100\n').wcs, null);
+  assert.strictEqual(TL.offsetMatches(55, 'G54'), false); assert.strictEqual(TL.offsetMatches(55, 'G55'), true);
+  assert.strictEqual(TL.offsetMatches(null, 'G56'), true); assert.strictEqual(TL.offsetMatches(55, undefined), true);
+});
+
+test('marks and heights of another job are not used again; the rest of the settings is', () => {
+  const s = () => TL.normalizeSettings({ axis: 'x', tileLength: 750, overlap: 20, safeZ: 12, plungeFrom: 2, plungeFeed: 300, marks: true, markA: 0, markB: 250, markZ: -0.3 });
+  const gone = Object.assign(plain(s()), { safeZ: null, plungeFrom: null, plungeFeed: null, markA: null, markB: null, markZ: null });
+  assert.deepStrictEqual(plain(TL.forProgram(s(), { path: 'a/x.nc', name: 'x.nc' }, { path: 'a/x.nc', name: 'x.nc' })), plain(s()));
+  assert.deepStrictEqual(plain(TL.forProgram(s(), { path: 'Tiles/n/n.nc', name: 'n.nc' }, { path: null, name: 'n.nc' })), plain(s()), 'a program that is not stored goes by its name');
+  assert.deepStrictEqual(plain(TL.forProgram(s(), { path: 'b/x.nc', name: 'x.nc' }, { path: 'a/x.nc', name: 'x.nc' })), gone);
+  [undefined, null, 5, {}].forEach((j) => assert.deepStrictEqual(plain(TL.forProgram(s(), j, { path: 'a/x.nc', name: 'x.nc' })), gone));
+});
+
 // ---------- settings, names, machine ----------
 test('settings: empty, old and nonsense saved settings load with safe defaults', () => {
   const d = { axis: 'y', tileLength: null, overlap: 0, safeZ: null, plungeFrom: null, plungeFeed: null, skipUnusedTools: true, marks: false, markA: null, markB: null, markZ: null };
@@ -374,13 +580,25 @@ test('files: one version everywhere, and the manifest matches the code', () => {
   [...README.matchAll(/\]\((docs\/[^)]+|plugin\/[^)]+|LICENSE)\)|src="([^"]+)"/g)].forEach((m) => assert(fs.existsSync(path.join(ROOT, m[1] || m[2])), 'README names a file that exists: ' + (m[1] || m[2])));
 });
 
+test('buttons: Close is at the top right, always there, and every button has the one standard size', () => {
+  const style = /<style>[\s\S]*?<\/style>/.exec(HTML)[0];
+  assert(/<div class="tl-head">[\s\S]*?<button type="button" class="tl-btn" id="tl-close">Close<\/button>\s*<\/div>/.test(HTML), 'Close is the last thing in the top bar');
+  assert.strictEqual((HTML.match(/>Close<\/button>/g) || []).length, 1, 'and the only Close');
+  assert(/\.tl-head \{ position: sticky; top: 0;/.test(style), 'the top bar stays in view');
+  assert(/\n  \.tl-btn \{ padding: 10px 16px; font: inherit; font-size: \.92rem;/.test(style), 'the standard button, the same as in Shelly Dust & Vacuum');
+  const rules = [...style.matchAll(/([^{}]*\.tl-btn[^{}]*|[^{}]*tl-close[^{}]*)\{([^}]*)\}/g)].filter((m) => m[1].trim() !== '.tl-btn');
+  assert(rules.length >= 2);
+  rules.forEach((m) => assert(!/padding|font-size|height|width/.test(m[2]), 'no button has a size of its own: ' + m[1].trim()));
+});
+
 test('files: the window only talks to ncSender, and sends one kind of machine command', () => {
   const ui = HTML.replace(/\/\* TL-CORE-START[\s\S]*?\/\* TL-CORE-END \*\//, '');
   const fetched = [...ui.matchAll(/(?:getJson|send)\((?:'(?:GET|POST|PUT)', )?'(\/api\/[^'?]+)/g)].map((m) => m[1]);
   fetched.forEach((u) => assert(/^\/api\/(server-state|firmware|plugins\/|gcode-files\/(file|file\/save|load)|send-command)/.test(u), u));
   const commands = [...ui.matchAll(/command: ([^,]+),/g)].map((m) => m[1]);
   assert.strictEqual(commands.length, 1, 'one place sends a command');
-  assert(/^'G10 L20 P0 X' \+/.test(commands[0]), 'and it only sets X/Y zero: ' + commands[0]);
+  const callers = [...ui.matchAll(/(?<!function )\bcommand\(([^)]*)/g)].map((m) => m[1]);
+  assert.deepStrictEqual(callers, ['TL.zeroCommand(session.wcs, A[0], A[1]'], 'and it only sets X/Y zero');
   assert(!/\bM3\b|\bM4\b|\$H|G0 |G1 /.test(ui.replace(/<style>[\s\S]*?<\/style>/, '').replace(/>[^<]*</g, '><')), 'the window itself never sends a spindle or motion command');
 });
 

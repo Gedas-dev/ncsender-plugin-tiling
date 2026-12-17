@@ -5,7 +5,9 @@
    - a tile never cuts deeper than the program does at that place;
    - nothing in a tile moves outside the tile;
    - every rapid is at the safe height, straight down to the "rapid down to" height, or a rapid
-     the program itself makes;
+     the program itself makes, and neither height is below a height the program feeds down from;
+   - coolant, tool length and work offset are the program's at every cut;
+   - a spindle or laser that starts close to the work, and every wait there, is followed by a cut;
    - no line of a tile is one grbl would refuse. */
 'use strict';
 const assert = require('assert');
@@ -22,7 +24,13 @@ function checkTiling(TL, text, settings, opts) {
   assert.deepStrictEqual(O.errors, [], 'the test program itself must run');
   const a = pl.axis;
   const u = (p) => (a === 0 ? p.x : p.y);
-  const hasRapidXY = O.points.some((p) => p.rapid && !p.vertical && !p.fromUnknown);
+  // worked out here from the program itself, not taken from the plugin
+  const downFrom = Math.max(-Infinity, ...new Set(O.points.filter((p) => !p.rapid && isFinite(p.x) && isFinite(p.y) && p.z1 < p.z0).map((p) => p.z0)));
+  const firstFeed = O.points.findIndex((p) => !p.rapid);
+  const hasRapidXY = O.points.some((p, i) => p.rapid && !p.vertical && i > firstFeed);
+  const standing = (R, shiftBack) => R.events.filter((e) => (e.kind === 'spindle-on' || (e.kind === 'dwell' && e.spindle)) && isFinite(e.pos[0]) && isFinite(e.pos[1]) && (pl.safeZ === null || e.pos[2] < pl.safeZ - 1e-6))
+    .filter((e) => { const next = R.points.slice(e.at).find((p) => !p.vertical); return !next || next.rapid; });
+  const oStands = standing(O).length > 0;
   const feedTravel = (p) => !p.rapid && !hasRapidXY && !p.vertical && isFinite(p.z) && an.zTop > an.zLow + 1e-6 && p.z >= an.zTop - 1e-6;
   const oFeed = O.points.filter((p) => !p.rapid && !p.fromUnknown && isFinite(p.x) && isFinite(p.y));
   // (points on the way down from a height that is not known yet, right after a tool change, have no Z to compare)
@@ -61,10 +69,10 @@ function checkTiling(TL, text, settings, opts) {
       let j = tp;
       while (j < tFeed.length) {
         const t = tFeed[j];
-        if (Math.hypot(t.x - o.x, t.y - o.y) <= TOL && sameZ(t.z, o.z, TOL) && sameNum(t.feed, o.feed) && t.spindle === o.spindle && sameNum(t.s, o.s)) break;
+        if (Math.hypot(t.x - o.x, t.y - o.y) <= TOL && sameZ(t.z, o.z, TOL) && sameNum(t.feed, o.feed) && t.spindle === o.spindle && sameNum(t.s, o.s) && t.flood === o.flood && t.mist === o.mist && t.len === o.len && t.wcs === o.wcs) break;
         j++;
       }
-      assert(j < tFeed.length, 'program line ' + o.line + ' at ' + [o.x, o.y, o.z].map((v) => v.toFixed(3)).join(', ') + ' (F' + o.feed + ', S' + o.s + ') is missing from the tile, out of order, or has another feed or spindle state' + where);
+      assert(j < tFeed.length, 'program line ' + o.line + ' at ' + [o.x, o.y, o.z].map((v) => v.toFixed(3)).join(', ') + ' (F' + o.feed + ', S' + o.s + ') is missing from the tile, out of order, or has another feed, spindle, coolant, tool length or work offset' + where);
       tp = j; checked++;
     }
 
@@ -79,11 +87,14 @@ function checkTiling(TL, text, settings, opts) {
     for (const t of T.points) {
       if (!t.rapid || !isFinite(t.x) || !isFinite(t.y) || !isFinite(t.z)) continue;
       if (pl.safeZ === null) continue;
-      if (t.z >= pl.safeZ - 1e-6) continue;
-      if (t.vertical && (t.up || t.z >= pl.plungeFrom - 1e-6)) continue;
+      if (t.z >= pl.safeZ - 1e-6 && (t.vertical || t.z >= downFrom - 1e-6)) continue;
+      if (t.vertical && pl.rapidDown) continue;                  // a laser goes down with a rapid, as its program does
+      if (t.vertical && (t.up || (t.z >= pl.plungeFrom - 1e-6 && t.z >= downFrom - 1e-6))) continue;
       const own = oRapidGrid.near(t.x, t.y, TOL, (o) => sameZ(o.z, t.z, TOL));
       assert(own, 'tile line ' + t.line + ' rapids at Z ' + t.z.toFixed(3) + ' at ' + t.x.toFixed(3) + ', ' + t.y.toFixed(3) + where);
     }
+
+    if (!oStands) assert.deepStrictEqual(standing(T).map((e) => e.text + ' at ' + e.pos), [], 'the spindle or laser starts, or waits, where nothing is cut' + where);
 
     // the tile ends the way the program does
     const oEnd = O.events.some((e) => e.kind === 'end'), tEnd = T.events.some((e) => e.kind === 'end');

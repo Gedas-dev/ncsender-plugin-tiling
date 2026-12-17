@@ -8,11 +8,11 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const THEME = `
-:root { --color-surface:#1f2430; --color-surface-muted:#262c3a; --color-border:#3a4254;
-  --color-text-primary:#e6e9ef; --color-text-secondary:#9aa3b5; --color-accent:#4a90e2;
+:root { --color-surface:#1c222d; --color-surface-muted:#222a37; --color-border:#343d4d;
+  --color-text-primary:#e6ecf2; --color-text-secondary:#94a3b8; --color-accent:#4090f7;
   --color-success:#43a047; --color-danger:#e53935; }
-html,body { margin:0; min-height:100%; background:#12151c; font-family:-apple-system,'Segoe UI',sans-serif; }
-.app-bar { height:44px; background:#181c25; border-bottom:1px solid #2b3140; color:#9aa3b5; display:flex; align-items:center; padding:0 16px; font-size:14px; }
+html,body { margin:0; min-height:100%; background:#090b0f; font-family:-apple-system,'Segoe UI',sans-serif; }
+.app-bar { height:44px; background:#1c222d; border-bottom:1px solid #343d4d; color:#94a3b8; display:flex; align-items:center; padding:0 16px; font-size:14px; }
 .app-bar b { color:#e6e9ef; margin-right:18px; }
 .backdrop { display:flex; align-items:flex-start; justify-content:center; }
 .dlg { margin:24px 12px; width:960px; max-width:calc(100vw - 24px); background:var(--color-surface); border:1px solid var(--color-border); border-radius:10px; box-shadow:0 20px 60px rgba(0,0,0,.6); }
@@ -34,18 +34,26 @@ class Sender {
     this.update = { hasUpdate: false, currentVersion: '0.1.0', latestVersion: '0.1.0', releaseNotes: '' };
     this.fail = {};                                    // name -> true: that call answers 500
     this.closed = 0;
+    this.workspace = 'G54'; this.inch = false;         // what the controller has active now
+    this.reply = null;                                 // an answer to the next command in place of success
+    this.frozen = false;                               // ncSender does not show a new offset
+    this.saveMs = 0;
   }
   loadStored(p) { this.current = this.files[p]; this.job = { filename: path.posix.basename(p), status: null, isTemporary: false, sourceFile: p }; }
   loadTemp(name, text, source) { this.current = text; this.job = { filename: name, status: null, isTemporary: true, sourceFile: source || null }; }
   state() {
     const w = this.mpos.map((v, i) => v - this.wco[i]);
-    return { machineState: { status: this.status, MPos: this.mpos.join(','), WCO: this.wco.join(','), WPos: w.join(',') }, jobLoaded: this.job };
+    return { machineState: { status: this.status, MPos: this.mpos.join(','), WCO: this.wco.join(','), WPos: w.join(','), workspace: this.workspace }, jobLoaded: this.job };
   }
   command(cmd) {
     this.commands.push(cmd);
-    const m = /^G10 L20 P0 X(-?[\d.]+) Y(-?[\d.]+)$/.exec(cmd);
-    if (m) { this.wco[0] = this.mpos[0] - parseFloat(m[1]); this.wco[1] = this.mpos[1] - parseFloat(m[2]); }
-    return { success: true };
+    if (this.reply) return this.reply;                 // ncSender answers 200 for a refused command too
+    if (/G21/.test(cmd)) this.inch = false;
+    const w = /G5[4-9]/.exec(cmd); if (w) this.workspace = w[0];
+    const m = /G10 L20 P(\d) X(-?[\d.]+) Y(-?[\d.]+)$/.exec(cmd);
+    const u = this.inch ? 25.4 : 1;
+    if (m && !this.frozen && (m[1] === '0' || 53 + Number(m[1]) === Number(this.workspace.slice(1)))) { this.wco[0] = this.mpos[0] - parseFloat(m[2]) * u; this.wco[1] = this.mpos[1] - parseFloat(m[3]) * u; }
+    return { status: 'success' };
   }
   page() {
     const html = fs.readFileSync(path.join(ROOT, 'plugin', 'config.html'), 'utf8');
@@ -76,7 +84,7 @@ class Sender {
           if (p === '/api/send-command') json(this.command(data.command || ''));
           else if (p === '/api/gcode-files/file/save') {
             if (this.fail.save) return json({ error: 'disk full' }, 500);
-            this.files[data.path] = data.content; this.saves.push(data.path); json({ success: true });
+            setTimeout(() => { this.files[data.path] = data.content; this.saves.push(data.path); json({ success: true }); }, this.saveMs);
           } else if (p === '/api/gcode-files/load') {
             if (this.files[data.path] === undefined) return json({ error: 'File not found: ' + data.path }, 404);
             this.loads.push(data.path); this.loadStored(data.path); json({ success: true });
