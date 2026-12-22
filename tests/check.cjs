@@ -8,6 +8,8 @@
      the program itself makes, and neither height is below a height the program feeds down from;
    - coolant, tool length and work offset are the program's at every cut;
    - a spindle or laser that starts close to the work, and every wait there, is followed by a cut;
+   - a hole of a drilling cycle is drilled by one tile only, also in the overlap;
+   - all of this also when the tile is turned to match the board (opts.turn, radians);
    - no line of a tile is one grbl would refuse. */
 'use strict';
 const assert = require('assert');
@@ -43,20 +45,33 @@ function checkTiling(TL, text, settings, opts) {
   const allTileFeed = [];
 
   for (let k = 0; k < pl.n; k++) {
-    const made = TL.generate(text, an, pl, k);
+    const made = TL.generate(text, an, pl, k, k ? opts.turn : 0);
     const T = run(made.gcode);
     const where = ' (tile ' + (k + 1) + ' of ' + pl.n + ')';
     assert.deepStrictEqual(T.errors, [], 'tile runs without errors' + where);
     const tile = pl.tiles[k];
     const marks = tile.marks || [];
-    const isMark = (p) => marks.some((m) => Math.hypot(p.x - m[0], p.y - m[1]) < 0.01);
+    const isMark = (p) => marks.some((m) => Math.hypot(p.x - m[0], p.y - m[1]) < 0.01 + (pl.bore ? pl.bore.r : 0));
+    const from = k === 0 ? -Infinity : tile.lo + pl.overlap / 2, to = k === pl.n - 1 ? Infinity : pl.tiles[k + 1].lo + pl.overlap / 2;
+    const notMine = (o) => o.hole && !(o.hole[a] >= from - 1e-6 && o.hole[a] < to - 1e-6);
+    // where the file says it goes is where the window says it goes
+    const seen = [[Infinity, Infinity], [-Infinity, -Infinity]];
+    for (const p of T.points) if (isFinite(p.x) && isFinite(p.y)) [p.x, p.y].forEach((v, i) => { seen[0][i] = Math.min(seen[0][i], v); seen[1][i] = Math.max(seen[1][i], v); });
+    [0, 1].forEach((i) => { if (isFinite(seen[0][i])) assert(Math.abs(seen[0][i] - made.stats.min[i]) < 0.02 && Math.abs(seen[1][i] - made.stats.max[i]) < 0.02, 'the range of the tile is told right' + where + ': ' + JSON.stringify([seen, made.stats.min, made.stats.max])); });
+    // a turned tile is turned back about mark A
+    if (k && opts.turn) for (const p of T.points) {
+      const c = Math.cos(-opts.turn), s = Math.sin(-opts.turn), A = tile.arrive[0], dx = p.x - A[0], dy = p.y - A[1];
+      p.x = A[0] + c * dx - s * dy; p.y = A[1] + s * dx + c * dy;
+    }
     // back to the program's own coordinates
     for (const p of T.points) { if (a === 0) p.x += tile.shift; else p.y += tile.shift; }
 
     // nothing leaves the tile
     for (const p of T.points) {
-      if (!isFinite(u(p))) continue;
-      assert(u(p) >= tile.lo - 0.01 && u(p) <= tile.hi + 0.01, 'a move leaves the tile at line ' + p.line + ': ' + u(p).toFixed(4) + where);
+      if (!isFinite(u(p)) || isMark(p)) continue;
+      // (travel at the safe height to the side of a hole on the edge reaches over it by the radius)
+      const over = 0.01 + (pl.bore && p.rapid && p.z >= pl.safeZ - 1e-6 ? pl.bore.r : 0);
+      assert(u(p) >= tile.lo - over && u(p) <= tile.hi + over, 'a move leaves the tile at line ' + p.line + ': ' + u(p).toFixed(4) + where);
     }
 
     // every cut of the program inside the tile is there, in order, with the same feed and spindle
@@ -66,6 +81,7 @@ function checkTiling(TL, text, settings, opts) {
     for (const o of oCut) {
       if (u(o) < tile.lo + margin || u(o) > tile.hi - margin) continue;
       if (opts.skipSection && opts.skipSection(o, k)) continue;
+      if (notMine(o)) continue;
       let j = tp;
       while (j < tFeed.length) {
         const t = tFeed[j];
@@ -78,7 +94,7 @@ function checkTiling(TL, text, settings, opts) {
 
     // never deeper than the program at that place
     for (const t of tFeed) {
-      if (isMark(t)) { assert(t.z >= pl.markZ - 1e-6, 'a mark is too deep' + where); continue; }
+      if (isMark(t)) { assert(t.z >= pl.markZ - 2e-4, 'a mark is too deep' + where); continue; }
       const ok = oFeedGrid.near(t.x, t.y, TOL, (o) => (isFinite(o.z) && isFinite(t.z) ? o.z <= t.z + TOL : !isFinite(o.z) && !isFinite(t.z)));
       assert(ok, 'tile line ' + t.line + ' cuts at ' + [t.x, t.y, t.z].map((v) => v.toFixed(3)).join(', ') + ' where the program does not' + where);
     }

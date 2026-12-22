@@ -1,26 +1,22 @@
 ## What's Changed
 
 ### New Features
-- **Heights**: the window now shows the safe height, the "Rapid down to" height and the plunge feed it will use.
-- **Tiles from an earlier version**: the window tells you to create them again, because their files still have the faults that are fixed here.
+- **Line up on two marks**: show the window where marks A and B are, and the next tile is moved and turned to match how the board really lies.
+- **Dowel pins**: tile 1 drills two pin holes into the spoilboard, and every tile drills two holes that sit on the pins after the move.
+- **Holes for a 3D probe**: marks can be bored as holes of any size, so ncSender's own Center probe can find their middle.
+- **Drilling cycles**: programs with G81, G82, G83, G73, G85 and G89 can now be tiled, and a hole in the overlap is drilled only once.
+- **Same length**: all tiles can be made equally long instead of a short last one.
+- **Inches**: the window uses the unit you have chosen in ncSender.
 
 ### Improvements
-- **Laser mode**: a router job is now refused while the controller is in laser mode, with the setting to change. Before, the tiles were made without their lifts.
-- **Marks**: a tile with nothing to cut still makes the registration marks for the next tile.
-- **Long programs**: the window shows which tile it is making and keeps answering.
-- **Close**: the button is now at the top right and always in view.
+- **New window**: a large picture you can zoom and drag, with the travel of your machine, the numbers of the job, and clear steps for each tile.
+- **Jogging**: ncSender's jog buttons and the live position are in the window while you line up.
+- **Axis**: for a new program the axis that is longer than your travel is picked for you.
+- **Warnings**: the window says when a tile is longer than your travel, or when the job is also too wide.
 
 ### Bug Fixes
-- **Rapid down to**: this height could be read below the top of the material, so the tool could come down fast into it. It is now never below a height the program starts to feed down from.
-- **Programs that never lift**: the first pass was left out and its depth was used as the travel height. The window now asks for a safe height.
-- **First move with X, Y and Z together**: the lift was lost and the tool crossed the material at an unknown height.
-- **Laser and torch starts**: they also fired, standing still, for paths in another tile. They now start only where a cut follows.
-- **Zero from mark A**: it was wrong after a program in inches and for a program in G55 to G59.3. It is now always sent in mm and to the program's own work offset, and the window tells you when the controller refuses it.
-- **Skipped tools**: their tool length and spindle start could still be sent.
-- **Coolant**: it stayed off when the program switched it on before the first tool change or with a tool that a tile skips.
-- **Settings while creating**: a change during Create tiles could make the window and the files disagree. The settings are now locked until the tiles are ready.
-- **Marks of another job**: the mark positions, mark depth and heights of the last program are no longer used for a new one.
-- **Last lift**: in a program that ends with a percent sign the lift came after the end of the program.
-- **Travel with feed moves**: a program that starts with one rapid and then travels with feed moves is no longer refused.
+- **Buttons**: ncSender painted every button in this window in the same colour, so the chosen axis and the main action did not stand out.
+- **Title bar**: the window had two title bars above each other.
+- **Closing**: an answer that came in just after the window was closed could cause an error.
 
-![The Tiling window in version 0.2.0](https://raw.githubusercontent.com/Gedas-dev/ncsender-plugin-tiling/v0.2.0/docs/window.gif)
+![The Tiling window in version 0.3.0](https://raw.githubusercontent.com/Gedas-dev/ncsender-plugin-tiling/v0.3.0/docs/window.gif)

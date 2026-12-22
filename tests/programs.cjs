@@ -196,4 +196,20 @@ function showpiece() {
   return L.join('\n') + '\n';
 }
 
-module.exports = { showpiece, sign, noRapids, twoTools, laser, incremental, random, rng };
+// Drilling cycles of every kind that is supported: rows of holes over the whole length, also on and next to the
+// tile edges at Y 800 and 1600, after a tool change, with both ways of going back up, and one cycle in inches.
+function drilling(o) {
+  const inch = o && o.inch, L = [], u = (v) => f(inch ? v / 25.4 : v), F = (v) => f(inch ? v / 25.4 : v);
+  const p = (s) => L.push(s);
+  p(inch ? 'G20 G90 G17' : 'G21 G90 G17'); p('T1 M6'); p('S12000 M3'); p('G4 P2'); p('G0 X' + u(20) + ' Y' + u(20)); p('G0 Z' + u(15));
+  p('G98 G81 X' + u(20) + ' Y' + u(20) + ' Z' + u(-5) + ' R' + u(3) + ' F' + F(200));
+  for (const y of [400, 790, 800, 805, 810, 815, 1600, 1950]) p('Y' + u(y));
+  p('G80'); p('G0 X' + u(60) + ' Y' + u(20));
+  p('G99 G83 Z' + u(-12) + ' R' + u(2) + ' Q' + u(4) + ' F' + F(150)); p('Y' + u(795)); p('Y' + u(1700)); p('G98 Y' + u(1900)); p('G80'); p('M5');
+  p('T2 M6'); p('S9000 M3'); p('G4 P2'); p('G0 X' + u(100) + ' Y' + u(1500)); p('G0 Z' + u(20));
+  p('G82 X' + u(100) + ' Y' + u(1500) + ' Z' + u(-3) + ' R' + u(4) + ' P0.5 F' + F(100)); p('X' + u(140)); p('G73 X' + u(180) + ' Z' + u(-9) + ' R' + u(4) + ' Q' + u(3)); p('G85 X' + u(220) + ' Z' + u(-6) + ' R' + u(4)); p('G89 X' + u(260) + ' Z' + u(-6) + ' R' + u(4) + ' P0.3');
+  p('G0 Z' + u(20)); p('M5'); p('M30');
+  return L.join('\n') + '\n';
+}
+
+module.exports = { drilling, showpiece, sign, noRapids, twoTools, laser, incremental, random, rng };

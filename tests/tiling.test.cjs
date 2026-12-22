@@ -19,7 +19,9 @@ const TL = sandbox.TL;
 
 let passed = 0;
 function test(name, fn) {
-  try { fn(); passed++; console.log('ok   ' + name); }
+  if (process.env.QUICK && /^random programs/.test(name)) return;
+  const t0 = Date.now();
+  try { fn(); passed++; console.log('ok   ' + name + (process.env.TIMES ? '  ' + (Date.now() - t0) + ' ms' : '')); }
   catch (e) { console.log('FAIL ' + name + '\n     ' + (e && e.stack || e)); process.exitCode = 1; }
 }
 const plain = (o) => JSON.parse(JSON.stringify(o));
@@ -271,8 +273,9 @@ test('laser mode: a program with a focus height gets no lifts, plunges or dwells
 });
 
 // ---------- programs that cannot be tiled ----------
-test('refused: drilling cycles, probing, G92, G10, rotary axes, expressions, changing work offsets', () => {
-  const bad = { 'G81 X0 Y0 Z-5 R2 F100': /drilling cycles/, 'G38.2 Z-10 F50': /probing/, 'G92 X0': /G92/, 'G10 L20 P1 X0': /G10/,
+test('refused: tapping, probing, G92, G10, rotary axes, expressions, changing work offsets', () => {
+  const bad = { 'G84 X0 Y0 Z-5 R2 F100': /drilling or tapping cycle/, 'G81 X5 Y5 Z-5 R2 F100': /height is not known/, 'G91 G81 X5 Y5 Z-5 R2 F100': /incremental/,
+    'G38.2 Z-10 F50': /probing/, 'G92 X0': /G92/, 'G10 L20 P1 X0': /G10/,
     'G1 X5 A90 F100': /rotary/, 'G1 X[5+2] F100': /cannot be read/, '#1=5': /cannot be read/, 'G93': /inverse time/, 'M98 P100': /subprograms/,
     'G2 X5 Y5': /without a centre/, 'G12 X5': /not supported/ };
   Object.keys(bad).forEach((line) => {
@@ -524,13 +527,15 @@ test('marks and heights of another job are not used again; the rest of the setti
 
 // ---------- settings, names, machine ----------
 test('settings: empty, old and nonsense saved settings load with safe defaults', () => {
-  const d = { axis: 'y', tileLength: null, overlap: 0, safeZ: null, plungeFrom: null, plungeFeed: null, skipUnusedTools: true, marks: false, markA: null, markB: null, markZ: null };
+  const d = { axis: 'y', tileLength: null, overlap: 0, safeZ: null, plungeFrom: null, plungeFeed: null, skipUnusedTools: true, marks: false, markA: null, markB: null, markZ: null, pins: false, markSize: null, bitSize: null, evenTiles: false };
   assert.deepStrictEqual(plain(TL.normalizeSettings(undefined)), d);
   assert.deepStrictEqual(plain(TL.normalizeSettings({})), d);
   assert.deepStrictEqual(plain(TL.normalizeSettings('x')), d);
   assert.deepStrictEqual(plain(TL.normalizeSettings({ axis: 7, tileLength: 'abc', overlap: -5, safeZ: {}, marks: 'yes', skipUnusedTools: 0, session: { a: 1 } })), Object.assign({}, d, { skipUnusedTools: true }));
   assert.deepStrictEqual(plain(TL.normalizeSettings({ axis: 'x', tileLength: '750.5', overlap: 20, safeZ: 12, plungeFrom: 2, plungeFeed: 300, skipUnusedTools: false, marks: true, markA: 0, markB: '250', markZ: -0.3 })),
-    { axis: 'x', tileLength: 750.5, overlap: 20, safeZ: 12, plungeFrom: 2, plungeFeed: 300, skipUnusedTools: false, marks: true, markA: 0, markB: 250, markZ: -0.3 });
+    { axis: 'x', tileLength: 750.5, overlap: 20, safeZ: 12, plungeFrom: 2, plungeFeed: 300, skipUnusedTools: false, marks: true, markA: 0, markB: 250, markZ: -0.3, pins: false, markSize: null, bitSize: null, evenTiles: false }, 'settings of 0.2 load unchanged, with everything new at its off default');
+  assert.deepStrictEqual(plain(TL.normalizeSettings({ pins: 1, markSize: 'x', bitSize: [], evenTiles: 'on' })), d);
+  assert.deepStrictEqual(plain(TL.normalizeSettings({ pins: true, markSize: 8, bitSize: '6.35', evenTiles: true })), Object.assign({}, d, { pins: true, markSize: 8, bitSize: 6.35, evenTiles: true }));
 });
 
 test('names: tile file names keep the extension and do not pile up', () => {
@@ -554,6 +559,175 @@ test('machine: travel and laser mode are read from the firmware, and a tile that
   assert.deepStrictEqual(plain(TL.travelProblems([0, 0], [300, 800], [-850, -1240, 0], fw.range)), [], 'fits');
   assert.deepStrictEqual(plain(TL.travelProblems([-10, 0], [300, 800], [-850, -700, 0], fw.range)), ['X goes 5.0 mm past the low end of the travel', 'Y goes 100.0 mm past the high end of the travel'].map((s) => s.replace('.0', '')));
   assert.deepStrictEqual(plain(TL.travelProblems([0, 0], [300, 800], null, fw.range)), [], 'no position: nothing is claimed');
+});
+
+// ---------- drilling cycles ----------
+test('drilling: every supported cycle, in mm and inches, is drilled by one tile only, also in the overlap', () => {
+  for (const inch of [false, true]) for (const s of [{ axis: 'y', tileLength: 800 }, { axis: 'y', tileLength: 820, overlap: 20 }, { axis: 'x', tileLength: 130, overlap: 10 }]) {
+    const text = P.drilling({ inch }), r = checkTiling(TL, text, s);
+    const key = (p) => p.hole.map((v) => v.toFixed(1)).join();
+    const want = new Set(r.O.points.filter((p) => p.hole).map(key)), got = {};
+    assert.strictEqual(want.size, 18);
+    r.tiles.forEach((t, k) => { const mine = new Set(); t.tFeed.forEach((p) => { for (const h of want) { const [x, y] = h.split(',').map(Number); if (Math.hypot(p.x - x, p.y - y) < 0.1) mine.add(h); } }); mine.forEach((h) => { got[h] = (got[h] || 0) + 1; }); });
+    want.forEach((h) => assert.strictEqual(got[h], 1, 'hole ' + h + ' is drilled ' + got[h] + ' times'));
+  }
+});
+
+test('drilling: the moves of a cycle are the ones the controller makes, and the heights are read from them', () => {
+  const text = 'G21 G90\nM3 S1000\nG0 X0 Y0\nG0 Z10\nG99 G83 X5 Y1000 Z-5 R2 Q3 F100\nG80\nG0 Z10\nM5\nM30\n';
+  const an = TL.analyze('G21 G90\nG0 Z10\nG0 X0 Y0\nG1 Z-1 F100\nG0 Z10\n' + text), all = 'G21 G90\nG0 Z10\nG0 X0 Y0\nG1 Z-1 F100\nG0 Z10\n' + text;
+  assert.strictEqual(an.safeZ, 10); assert.strictEqual(an.zCutMin, -5);
+  const pl = TL.plan(an, { axis: 'y', tileLength: 600 }), g = codeLines(TL.generate(all, an, pl, 1).gcode);
+  const at = g.indexOf('G0 X5 Y400');
+  assert(at > 0, g.join(' | '));
+  assert.deepStrictEqual(g.slice(at + 1, at + 9), ['G1 Z2 F100', 'G1 Z-1', 'G0 Z2', 'G0 Z-0.5', 'G1 Z-4', 'G0 Z2', 'G0 Z-3.5', 'G1 Z-5']);
+  assert(!/G83|P|Q/.test(g.join('')), 'no cycle words are left');
+  assert.throws(() => TL.analyze('G21 G90 G0 Z5\nG0 X0 Y0\nG83 X1 Y1 Z-5 R2 F100\n'), /needs Q/);
+  assert.throws(() => TL.analyze('G21 G90 G0 Z5\nG0 X0 Y0\nG81 X1 Y1 Z-5 R2 L3 F100\n'), /repeated/);
+  assert.throws(() => TL.analyze('G21 G90 G0 Z5\nG0 X0 Y0\nG81 X1 Y1 Z-5 R2\n'), /without a feed/);
+  assert.throws(() => TL.analyze('G21 G90 G0 Z5\nG0 X0 Y0\nG83 X1 Y1 Z-5 R2 Q0.0001 F100\n'), /too small/);
+});
+
+// ---------- lining up ----------
+test('turn: a turned tile cuts what the program cuts once it is turned back, arcs, drilling and marks included', () => {
+  const marks = { axis: 'y', tileLength: 800, overlap: 20, marks: true, markA: 10, markB: 290, markZ: -0.5 };
+  checkTiling(TL, P.sign({ arcsInVerticalPlane: true, park: true }), marks, { turn: 0.02 });
+  checkTiling(TL, P.sign(), Object.assign({}, marks, { axis: 'x', tileLength: 130, markA: 5, markB: 1900 }), { turn: -0.013 });
+  checkTiling(TL, P.drilling(), Object.assign({}, marks, { markSize: 8, bitSize: 6, markA: -20, markB: 320 }), { turn: 0.03 });
+  checkTiling(TL, P.incremental(), Object.assign({}, marks, { markB: 100 }), { turn: -0.05 });
+  for (let seed = 1; seed <= 12; seed++) {
+    const axis = seed % 2 ? 'y' : 'x', prog = P.random(seed + 7000, axis);
+    try { checkTiling(TL, prog.text, Object.assign({}, marks, { axis, tileLength: 400 + seed * 9, markA: -30, markB: 330 }), { turn: (seed - 6.5) / 130 }); }
+    catch (e) { e.message = 'seed ' + seed + ': ' + e.message; throw e; }
+  }
+});
+
+test('turn: tile, zero and board agree: found marks and every cut land where the board really is', () => {
+  // the board lies at a real place on the machine: turned by 0.7 degrees, with mark A at -500, -1200
+  const text = P.sign(), an = TL.analyze(text), pl = TL.plan(an, { axis: 'y', tileLength: 800, overlap: 20, marks: true, markA: 10, markB: 290, markZ: -0.5 });
+  const turn = 0.7 * Math.PI / 180, A0 = pl.tiles[0].marks[0], c = Math.cos(turn), s = Math.sin(turn);
+  const board = (p) => [-500 + c * (p[0] - A0[0]) - s * (p[1] - A0[1]), -1200 + s * (p[0] - A0[0]) + c * (p[1] - A0[1])];   // program point -> machine
+  const A = board(pl.tiles[0].marks[0]), B = board(pl.tiles[0].marks[1]);
+  const L = TL.lineUp(pl.tiles[1].arrive, A, B);
+  assert.strictEqual(L.error, null); near(L.turn, turn); near(L.stretch, 0);
+  const T = run(TL.generate(text, an, pl, 1, L.turn).gcode), O = run(text), wco = [A[0] - pl.tiles[1].arrive[0][0], A[1] - pl.tiles[1].arrive[0][1]];
+  const { grid } = require('./sim.cjs');
+  const cuts = grid(O.points.filter((p) => !p.rapid).map((p) => { const q = board([p.x, p.y]); return { x: q[0], y: q[1] }; }), 0.5);
+  let n = 0;
+  T.points.filter((p) => !p.rapid && isFinite(p.x) && Math.hypot(p.x - 10, p.y - 790) > 1 && Math.hypot(p.x - 290, p.y - 790) > 1).forEach((p) => { const q = [p.x + wco[0], p.y + wco[1]]; const m = pl.tiles[1].marks.some((k) => { const b = board(k); return Math.hypot(b[0] - q[0], b[1] - q[1]) < 0.01; }); if (!m) { n++; assert(cuts.near(q[0], q[1], 0.07, () => true), 'cut at ' + q + ' is not on the board'); } });
+  assert(n > 5000);
+});
+
+test('turn: the range of a turned arc is told right, so the travel check is right', () => {
+  // the arc starts 1.5 degrees after the point furthest in X; turned back by 2.9 degrees it goes over that point
+  const p = (d) => 'X' + (500 * Math.cos(d * Math.PI / 180)).toFixed(4) + ' Y' + (1000 + 500 * Math.sin(d * Math.PI / 180)).toFixed(4);
+  const text = 'G21 G90\nG0 Z10\nM3 S1000\nG0 X0 Y0\nG1 Z-1 F100\nG0 Z10\nG0 ' + p(1.5) + '\nG1 Z-1\nG3 ' + p(60) + ' R500 F500\nG0 Z10\nM5\nM30\n';
+  checkTiling(TL, text, { axis: 'y', tileLength: 900, marks: true, markA: 0, markB: 300, markZ: -0.5 }, { turn: -2.9 * Math.PI / 180 });
+});
+
+test('turn: positions that cannot be right are refused', () => {
+  const arrive = [[10, 10], [290, 10]];
+  assert(/280 mm apart/.test(TL.lineUp(arrive, [0, 0], [270, 0]).error));
+  assert(/apart/.test(TL.lineUp(arrive, [0, 0], [0, 0]).error));
+  assert(/apart/.test(TL.lineUp(arrive, [NaN, 0], [280, 0]).error));
+  assert(/turned/.test(TL.lineUp(arrive, [0, 0], [280 * Math.cos(0.06), 280 * Math.sin(0.06)]).error));
+  assert(/turned/.test(TL.lineUp(arrive, [280, 0], [0, 0]).error), 'A and B the wrong way round');
+  assert.strictEqual(TL.lineUp(arrive, [5, 5], [285.3, 7]).error, null);
+});
+
+test('no turn: the tile is written exactly as without lining up', () => {
+  const text = P.sign(), an = TL.analyze(text), pl = TL.plan(an, { axis: 'y', tileLength: 800, marks: true, markA: 0, markB: 300, markZ: -0.5 });
+  assert.strictEqual(TL.generate(text, an, pl, 1, 0).gcode, TL.generate(text, an, pl, 1).gcode);
+});
+
+// ---------- holes and dowel pins ----------
+const HOLES = { axis: 'y', tileLength: 800, overlap: 20, markA: -20, markB: 320, markZ: -6, markSize: 10, bitSize: 6 };
+test('holes: marks of a given size are bored to that size, no deeper and no wider', () => {
+  const r = checkTiling(TL, P.sign(), Object.assign({ marks: true }, HOLES));
+  assert.deepStrictEqual(plain(r.pl.bore), { size: 10, bit: 6, r: 2, pitch: 1 });
+  r.pl.tiles[0].marks.forEach((m) => {
+    const at = r.tiles[0].T.points.filter((p) => !p.rapid && Math.hypot(p.x - m[0], p.y - m[1]) < 2.01);
+    near(Math.min(...at.map((p) => p.z)), -6);
+    assert(Math.abs(Math.max(...at.map((p) => Math.hypot(p.x - m[0], p.y - m[1]))) - 2) < 0.001, 'the bit goes round at 2 mm');
+    const floor = at.filter((p) => p.z < -5.999).map((p) => Math.round(Math.atan2(p.y - m[1], p.x - m[0]) * 4 / Math.PI));
+    assert(new Set(floor).size >= 8, 'once all the way round at the bottom');
+    at.forEach((p) => assert.strictEqual(p.feed, r.pl.plungeFeed));
+  });
+  const g = codeLines(r.tiles[0].made.gcode), last = g.map((l) => l.startsWith('G1 X320')).lastIndexOf(true);
+  assert.strictEqual(g[last + 1], 'G0 Z15', 'and out of the hole at once');
+  // a program that is in the XZ plane when it first cuts
+  const xz = 'G21 G90 G18\nG0 Z10\nM3 S1000\nG0 X0 Y0\nG1 Z-1 F100\nG1 Y1500 F500\nG2 X10 Z-1 I5 K0\nG0 Z10\nM5\nM30\n';
+  const h = codeLines(checkTiling(TL, xz, Object.assign({ marks: true }, HOLES, { markZ: -1 })).tiles[0].made.gcode);
+  assert(h.indexOf('G17') > 0 && h.indexOf('G17') < h.findIndex((l) => /^G3 /.test(l)) && h.lastIndexOf('G18') > h.map((l) => /^G3 /.test(l)).lastIndexOf(true), 'holes are round in XY, and the plane is put back');
+  const same = checkTiling(TL, P.sign(), Object.assign({ marks: true }, HOLES, { markSize: 6 }));
+  assert.strictEqual(same.pl.bore.r, 0, 'a hole as wide as the bit is one plunge');
+});
+
+test('pins: tile 1 also drills the two pin holes, and every later tile lands its holes on them', () => {
+  const r = checkTiling(TL, P.sign(), Object.assign({ pins: true }, HOLES, { markZ: -21 }));
+  assert.deepStrictEqual(plain(r.pl.tiles[0].marks), [[-20, 10], [320, 10], [-20, 790], [320, 790]]);
+  assert.deepStrictEqual(r.tiles.map((t) => t.made.stats.marks), [4, 2, 0]);
+  r.pl.tiles.slice(1).forEach((t) => assert.deepStrictEqual(plain(t.arrive), plain(r.pl.tiles[0].marks.slice(0, 2)), 'the holes come to the pins'));
+  assert(/13 mm deeper than the deepest cut/.test(r.pl.warnings.join(' ')), r.pl.warnings.join(' '));
+  assert.strictEqual(r.tiles[1].made.stats.min[2], -21);
+});
+
+test('holes: all are bored by the same tool, also in a tile that tool has nothing else to do in', () => {
+  // T1 cuts only in tile 1; T2 cuts everywhere
+  const text = ['G21 G90', 'T1 M6', 'M3 S9000', 'G0 Z10', 'G0 X0 Y0', 'G1 Z-2 F100', 'G1 X100 F500', 'G0 Z10', 'M5', 'T2 M6', 'M3 S18000', 'G0 Z10', 'G0 X0 Y0', 'G1 Z-2 F100', 'G1 Y2000 F900', 'G0 Z10', 'M5', 'M30'].join('\n');
+  const r = checkTiling(TL, text, Object.assign({ pins: true }, HOLES, { markA: -30, markB: 140 }));
+  [0, 1].forEach((k) => {
+    const g = codeLines(r.tiles[k].made.gcode), hole = g.findIndex((l) => /^G3 /.test(l));
+    assert(g.includes('T1 M6') && hole > g.indexOf('T1 M6') && hole < g.indexOf('T2 M6'), 'tile ' + (k + 1) + ' bores with tool 1');
+    assert(g.indexOf('M3 S9000') < hole, 'with its spindle on');
+  });
+  assert(!codeLines(r.tiles[2].made.gcode).includes('T1 M6'), 'the last tile has no holes to make and leaves tool 1 out');
+  checkTiling(TL, text, Object.assign({ marks: true, skipUnusedTools: false }, HOLES, { markA: -30, markB: 140, markZ: -2 }));
+});
+
+test('holes: refused or warned about when they cannot be right', () => {
+  const an = TL.analyze(P.sign()), plan = (s, o) => TL.plan(an, Object.assign({ pins: true }, HOLES, { markZ: -21 }, s), o), err = (s, o) => plan(s, o).errors.join(' ');
+  assert.strictEqual(err({}), '');
+  assert(/hole size for the dowel pins/.test(err({ markSize: null })));
+  assert(/diameter of the bit/.test(err({ bitSize: null })));
+  assert.strictEqual(err({ bitSize: null }, { bitSize: 6 }), '', 'the bit from the tool library');
+  assert(/6.35 mm bit cannot make a hole of 6 mm/.test(err({ bitSize: 6.35, markSize: 6 })));
+  assert(/between 1 mm and 60 mm/.test(err({ markSize: 80 })));
+  assert(/too close/.test(err({ markA: 0, markB: 5 })));
+  assert(/laser mode/.test(TL.plan(TL.analyze(P.laser()), Object.assign({ pins: true }, HOLES), { laser: true }).errors.join(' ')));
+  assert(/Hole A is where the program cuts/.test(plan({ markA: 5 }).warnings.join(' ')));
+  assert(!/where the program cuts/.test(plan({}).warnings.join(' ')));
+  assert(/deeper than the deepest cut/.test(TL.plan(an, Object.assign({ marks: true }, HOLES, { markZ: -21 })).errors.join(' ')), 'marks without pins still stay above the deepest cut');
+});
+
+// ---------- equal tiles, axis, units, tools ----------
+test('equal tiles: all the same length in whole millimetres, never longer than asked, and nothing is left out', () => {
+  const an = TL.analyze(P.sign());
+  let pl = TL.plan(an, { axis: 'y', tileLength: 800, evenTiles: true });
+  assert.deepStrictEqual([pl.n, pl.length, pl.step], [3, 667, 667]);
+  pl = TL.plan(an, { axis: 'y', tileLength: 800, overlap: 20, evenTiles: true });
+  assert.deepStrictEqual([pl.n, pl.length, pl.step], [3, 680, 660]);
+  for (let L = 101; L < 2100; L += 37.3) for (const ov of [0, 7.5, 40]) {
+    const q = TL.plan(an, { axis: 'y', tileLength: L, overlap: ov, evenTiles: true });
+    if (!q.ok) continue;
+    assert(q.length <= L + 1e-9 && q.tiles[q.n - 1].hi >= 2000 - 1e-6 && q.tiles[q.n - 1].lo < 2000, JSON.stringify([L, ov, q.n, q.length]));
+    assert.strictEqual(q.n, TL.plan(an, { axis: 'y', tileLength: L, overlap: ov }).n, 'as many tiles as before');
+  }
+  checkTiling(TL, P.sign(), { axis: 'y', tileLength: 800, overlap: 20, evenTiles: true });
+});
+
+test('axis, tool library and units', () => {
+  const an = TL.analyze(P.sign());                                // 300 x 2000
+  assert.strictEqual(TL.chooseAxis(an, [855, 1250], 'x'), 'y', 'only Y is longer than the travel');
+  assert.strictEqual(TL.chooseAxis(an, [200, 1250], 'x'), 'x', 'both are: as asked');
+  assert.strictEqual(TL.chooseAxis(an, [null, null], 'x'), 'x', 'travel not known: as asked');
+  const lib = [{ toolId: null, toolNumber: 1, diameter: 3 }, { toolId: 1, toolNumber: 9, diameter: 6 }, { toolId: 2, toolNumber: null, diameter: 0 }, null];
+  assert.strictEqual(TL.toolDiameter(lib, 1), 6); assert.strictEqual(TL.toolDiameter(lib, 9), null, 'the number of a slot is not used when the tool has its own number');
+  assert.strictEqual(TL.toolDiameter(lib, 2), null); assert.strictEqual(TL.toolDiameter('x', 1), null); assert.strictEqual(TL.toolDiameter(lib, null), null);
+  assert.strictEqual(TL.analyze(P.twoTools()).cutTool, 1); assert.strictEqual(an.cutTool, null);
+  assert.strictEqual(TL.len(25.4), '25.4 mm');
+  try { TL.setInches(true); assert.strictEqual(TL.len(25.4), '1 in'); assert(/at least 0.3937 in/.test(TL.plan(an, { tileLength: 5 }).errors[0])); } finally { TL.setInches(false); }
+  assert.notStrictEqual(TL.hash('a'), TL.hash('b')); assert.strictEqual(TL.hash('abc'), TL.hash('abc'));
 });
 
 // ---------- the plugin files ----------
@@ -584,9 +758,11 @@ test('buttons: Close is at the top right, always there, and every button has the
   const style = /<style>[\s\S]*?<\/style>/.exec(HTML)[0];
   assert(/<div class="tl-head">[\s\S]*?<button type="button" class="tl-btn" id="tl-close">Close<\/button>\s*<\/div>/.test(HTML), 'Close is the last thing in the top bar');
   assert.strictEqual((HTML.match(/>Close<\/button>/g) || []).length, 1, 'and the only Close');
-  assert(/\.tl-head \{ position: sticky; top: 0;/.test(style), 'the top bar stays in view');
-  assert(/\n  \.tl-btn \{ padding: 10px 16px; font: inherit; font-size: \.92rem;/.test(style), 'the standard button, the same as in Shelly Dust & Vacuum');
-  const rules = [...style.matchAll(/([^{}]*\.tl-btn[^{}]*|[^{}]*tl-close[^{}]*)\{([^}]*)\}/g)].filter((m) => m[1].trim() !== '.tl-btn');
+  assert(/#tl-root \.tl-head \{ position: sticky; top: 0;/.test(style), 'the top bar stays in view');
+  assert(/\n  #tl-root \.tl-btn \{ padding: 10px 16px; font: inherit; font-size: \.92rem;/.test(style), 'the standard button, the same as in Shelly Dust & Vacuum');
+  const rules = [...style.matchAll(/([^{}]*\.tl-btn[^{}]*|[^{}]*tl-close[^{}]*)\{([^}]*)\}/g)].filter((m) => m[1].trim() !== '#tl-root .tl-btn');
+  // ncSender's rule for buttons in a plugin dialog is stronger than one class: without the id every button is painted in the accent colour
+  style.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => /^ {2,4}[.#][^{]*\{/.test(l)).forEach((l) => l.slice(0, l.indexOf('{')).split(',').forEach((q) => assert(/#tl-root/.test(q), 'a rule without #tl-root: ' + q)));
   assert(rules.length >= 2);
   rules.forEach((m) => assert(!/padding|font-size|height|width/.test(m[2]), 'no button has a size of its own: ' + m[1].trim()));
 });
@@ -594,11 +770,11 @@ test('buttons: Close is at the top right, always there, and every button has the
 test('files: the window only talks to ncSender, and sends one kind of machine command', () => {
   const ui = HTML.replace(/\/\* TL-CORE-START[\s\S]*?\/\* TL-CORE-END \*\//, '');
   const fetched = [...ui.matchAll(/(?:getJson|send)\((?:'(?:GET|POST|PUT)', )?'(\/api\/[^'?]+)/g)].map((m) => m[1]);
-  fetched.forEach((u) => assert(/^\/api\/(server-state|firmware|plugins\/|gcode-files\/(file|file\/save|load)|send-command)/.test(u), u));
+  fetched.forEach((u) => assert(/^\/api\/(server-state|settings$|tools$|firmware|plugins\/|gcode-files\/(file|file\/save|load)|send-command)/.test(u), u));
   const commands = [...ui.matchAll(/command: ([^,]+),/g)].map((m) => m[1]);
   assert.strictEqual(commands.length, 1, 'one place sends a command');
   const callers = [...ui.matchAll(/(?<!function )\bcommand\(([^)]*)/g)].map((m) => m[1]);
-  assert.deepStrictEqual(callers, ['TL.zeroCommand(session.wcs, A[0], A[1]'], 'and it only sets X/Y zero');
+  assert.deepStrictEqual(callers, ['TL.zeroCommand(session.wcs, x, y'], 'and it only sets X/Y zero');
   assert(!/\bM3\b|\bM4\b|\$H|G0 |G1 /.test(ui.replace(/<style>[\s\S]*?<\/style>/, '').replace(/>[^<]*</g, '><')), 'the window itself never sends a spindle or motion command');
 });
 

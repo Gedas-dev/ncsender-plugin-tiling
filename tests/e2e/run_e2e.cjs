@@ -60,18 +60,42 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   await w.page.click('#tl-heights summary');
   check('heights read from the program are offered', (await w.page.getAttribute('#tl-safe', 'placeholder')) === '15' && (await w.page.getAttribute('#tl-from', 'placeholder')) === '5' && (await w.page.getAttribute('#tl-feed', 'placeholder')) === '200');
   await shot(w.page, '1-setup');
+  await w.page.waitForTimeout(100);
   const drawn = await w.page.evaluate(() => { const c = document.getElementById('tl-canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; });
   check('the preview is drawn', drawn > 5000, drawn);
-  // X to the right and Y up, as in ncSender: a job that is long along Y is drawn tall, tile 1 at the bottom.
-  const view = await w.page.evaluate(() => {
-    const c = document.getElementById('tl-canvas'), g = c.getContext('2d');
-    const px = (x, y) => Array.from(g.getImageData(Math.round(x), Math.round(y), 1, 1).data);
-    const nearest = (p) => { const cols = { blue: [74, 144, 226], orange: [245, 166, 35], green: [67, 160, 71] }; let best = 'none', d = 1e9; if (p[3] < 10) return best; for (const k in cols) { const e = Math.abs(cols[k][0] - p[0]) + Math.abs(cols[k][1] - p[1]) + Math.abs(cols[k][2] - p[2]); if (e < d) { d = e; best = k; } } return best; };
-    const x = c.width / 2 + 31, pad = 60, h = c.height - 2 * pad;
-    return { w: c.width, h: c.height, bottom: nearest(px(x, pad + h * 0.87)), middle: nearest(px(x, pad + h * 0.53)), top: nearest(px(x, pad + h * 0.07)) };
-  });
-  check('the picture is upright: taller than wide for a job that is long along Y', view.h > view.w, JSON.stringify(view));
-  check('Y points up: tile 1 is at the bottom, tile 3 at the top', view.bottom === 'blue' && view.middle === 'orange' && view.top === 'green', JSON.stringify(view));
+  // X to the right and Y up, as in ncSender: tile 1 at the bottom, tile 3 at the top.
+  const look = (points) => w.page.evaluate((pts) => {
+    const c = document.getElementById('tl-canvas'), g = c.getContext('2d'), d = c.width / c.clientWidth, [s, ox, oy] = JSON.parse(c.dataset.map);
+    const cols = { blue: [74, 144, 226], orange: [245, 166, 35], green: [67, 160, 71] };
+    return pts.map(([x, y]) => { const p = g.getImageData(Math.round((ox + x * s) * d), Math.round((oy - y * s) * d), 1, 1).data; let best = 'none', m = 1e9; if (p[3] < 10) return best; for (const k in cols) { const e = Math.abs(cols[k][0] - p[0]) + Math.abs(cols[k][1] - p[1]) + Math.abs(cols[k][2] - p[2]); if (e < m) { m = e; best = k; } } return best; });
+  }, points);
+  await w.page.waitForTimeout(100);
+  check('each tile has its colour where it is on the board', (await look([[170, 300], [130, 1300], [170, 1900], [500, 1000]])).join() === 'blue,orange,green,none', await look([[170, 300], [130, 1300], [170, 1900], [500, 1000]]));
+  const map = () => w.page.$eval('#tl-canvas', (c) => JSON.parse(c.dataset.map)), fitted = await map();
+  check('Y points up and X to the right', fitted[0] > 0 && await w.page.$eval('#tl-canvas', (c, m) => { const y = m[2] - 2000 * m[0]; return y > 0 && m[2] < c.clientHeight && m[2] > y; }, fitted));
+  const at = await (await w.page.$('#tl-canvas')).boundingBox(), px = [at.x + at.width / 2 + 30, at.y + at.height / 2 - 40];
+  await w.page.mouse.move(px[0], px[1]); await w.page.mouse.wheel(0, -600); await w.page.waitForTimeout(120);
+  const zoomed = await map(), under = (m) => [(px[0] - at.x - m[1]) / m[0], (m[2] - (px[1] - at.y)) / m[0]];
+  check('the wheel zooms in, and the place under the pointer stays there', zoomed[0] > fitted[0] * 1.5 && under(fitted).every((v, k) => Math.abs(v - under(zoomed)[k]) < 1 / fitted[0]), JSON.stringify([fitted, zoomed]));
+  await w.page.mouse.down(); await w.page.mouse.move(px[0] + 50, px[1] + 20); await w.page.mouse.up(); await w.page.waitForTimeout(120);
+  const moved = await map();
+  check('dragging moves the picture with the pointer', Math.abs(moved[1] - zoomed[1] - 50) < 1 && Math.abs(moved[2] - zoomed[2] - 20) < 1, JSON.stringify([zoomed, moved]));
+  await w.page.click('#tl-fit'); await w.page.waitForTimeout(120);
+  check('Fit shows the whole job again', JSON.stringify(await map()) === JSON.stringify(fitted));
+  check('the numbers of the job are shown', (await text(w.page, '#tl-stat-n')) === '3' && (await text(w.page, '#tl-stat-step')) === '800 mm' && /300 × 2000 mm/.test(await text(w.page, '#tl-stat-size')) && /750 mm longer than the Y travel/.test(await text(w.page, '#tl-over')), await text(w.page, '#tl-stat-size'));
+  // ncSender paints every button in a plugin dialog in the accent colour unless the window is stronger
+  const paint = await w.page.evaluate(() => Object.fromEntries(['tl-close', 'tl-fit', 'tl-axis-x', 'tl-axis-y', 'tl-create'].map((i) => [i, getComputedStyle(document.getElementById(i)).backgroundColor])));
+  check('only the main action and the chosen axis are in the accent colour', paint['tl-create'] === 'rgb(64, 144, 247)' && paint['tl-axis-y'] === 'rgb(64, 144, 247)' && ['tl-close', 'tl-fit', 'tl-axis-x'].every((i) => paint[i] !== 'rgb(64, 144, 247)'), JSON.stringify(paint));
+  check('there is one top bar, not two', await w.page.$eval('.plugin-dialog-header', (e) => getComputedStyle(e).display === 'none'));
+  await w.page.click('button[data-step=length][data-dir="1"]');
+  check('+ makes the tiles 10 mm longer', (await w.page.inputValue('#tl-length')) === '810');
+  await type(w.page, '#tl-length', '803'); await w.page.click('button[data-step=length][data-dir="-1"]');
+  check('- goes to the next whole step', (await w.page.inputValue('#tl-length')) === '800');
+  await w.page.check('#tl-even');
+  check('equal tiles', /moves 667 mm/.test(await text(w.page, '#tl-summary')), await text(w.page, '#tl-summary'));
+  await w.page.uncheck('#tl-even');
+  await type(w.page, '#tl-length', '1300');
+  check('tiles longer than the travel are warned about', /longer than your Y travel/.test(await text(w.page, '#tl-warnings')));
   await type(w.page, '#tl-length', 'abc');
   check('a tile length that is not a number is refused', (await w.page.isDisabled('#tl-create')) && /Tile length is not a number/.test(await text(w.page, '#tl-errors')));
   await type(w.page, '#tl-length', '2500');
@@ -132,6 +156,7 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   await type(w.page, '#tl-overlap', '20');
   await w.page.check('#tl-align-marks');
   check('mark positions are filled in from the program', (await w.page.inputValue('#tl-mark-a')) === '0' && (await w.page.inputValue('#tl-mark-b')) === '300');
+  check('mark size is not needed, and no bit is asked for', !(await visible(w.page, '#tl-bit-row')));
   check('without a mark depth nothing is created', (await w.page.isDisabled('#tl-create')) && /Z height of the bottom/.test(await text(w.page, '#tl-errors')));
   await type(w.page, '#tl-mark-z', '-20');
   check('a mark deeper than the program is refused', /cannot be deeper than the deepest cut/.test(await text(w.page, '#tl-errors')));
@@ -160,6 +185,44 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   await w.page.waitForFunction(() => !document.getElementById('tl-run-ok').hidden || !document.getElementById('tl-run-warn').hidden);
   check('idle: one G10 L20 is sent for X and Y only', JSON.stringify(s.commands) === JSON.stringify(['G21 G10 L20 P0 X10 Y10']), s.commands);
   check('the work offset now puts mark A under the bit', s.wco[0] === -510 && s.wco[1] === -710 && s.wco[2] === -60, s.wco);
+  // Line up: the board lies 1 degree turned. Mark A is found at -510, -1100; the bit then goes to B.
+  s.commands = []; s.mpos = [-510, -1100, -20];
+  const c1 = Math.cos(Math.PI / 180), s1 = Math.sin(Math.PI / 180);
+  check('Line up waits for both marks', await w.page.isDisabled('#tl-lineup'));
+  await w.page.click('#tl-take-a'); await w.page.waitForFunction(() => document.getElementById('tl-spot-a').className.includes('done'));
+  check('the position of A is taken and kept, still not enough', await w.page.isDisabled('#tl-lineup') && JSON.stringify(s.settings.session.found.a) === '[-510,-1100]' && s.commands.length === 0);
+  s.mpos = [-510 + 280 * c1, -1100 + 280 * s1, -20];
+  await w.page.close(); w = await open(browser, s);              // the window may be closed in between, to probe with ncSender's own dialog
+  check('closed and opened again: the position of A is still there', await w.page.$eval('#tl-spot-a', (e) => e.className.includes('done')));
+  await w.page.click('#tl-take-b'); await w.page.waitForFunction(() => !document.getElementById('tl-lineup').disabled);
+  check('the turn of the board is told', /turned 1° and the marks are exactly as far apart/.test(await text(w.page, '#tl-lineup-result')), await text(w.page, '#tl-lineup-result'));
+  await shot(w.page, '5b-line-up');
+  const straight = s.files['Tiles/sign/sign_tile2of3.nc'];
+  s.status = 'Jog'; await w.page.click('#tl-lineup'); await w.page.waitForFunction(() => /not idle \(Jog\)/.test(document.getElementById('tl-run-bad').textContent));
+  check('machine moving: nothing is written or sent', s.files['Tiles/sign/sign_tile2of3.nc'] === straight && s.commands.length === 0);
+  s.status = 'Idle'; await w.page.click('#tl-lineup'); await w.page.waitForFunction(() => !document.getElementById('tl-run-ok').hidden, null, { timeout: 9000 });
+  const m2 = { axis: 'y', tileLength: 800, overlap: 20, marks: true, markA: 10, markB: 290, markZ: -0.5 }, an2 = TL.analyze(SIGN), pl2 = TL.plan(an2, m2), turned = s.files['Tiles/sign/sign_tile2of3.nc'];
+  check('the tile is written again, turned by one degree, and loaded', turned !== straight && /Turned 1 degrees about mark A/.test(turned) && run(turned).errors.length === 0 && s.loads[s.loads.length - 1] === 'Tiles/sign/sign_tile2of3.nc' && s.current === turned);
+  check('and it is what the core makes for this board', turned === TL.generate(SIGN, an2, pl2, 1, TL.lineUp(pl2.tiles[1].arrive, [-510, -1100], s.mpos).turn).gcode);
+  check('one zero is sent, from where the bit stands, over mark B', s.commands.length === 1 && /^G21 G10 L20 P0 X289\.957\d* Y14\.886\d*$/.test(s.commands[0]), s.commands);
+  check('so mark A reads X 10, Y 10 where it was found', Math.abs(-510 - s.wco[0] - 10) < 1e-3 && Math.abs(-1100 - s.wco[1] - 10) < 1e-3, s.wco);
+  check('the list and the message say so', /turned 1°/.test(await text(w.page, '#tl-run-tiles')) && /Tile 2 is lined up: turned 1°/.test(await text(w.page, '#tl-run-ok')));
+  await w.page.waitForFunction(() => !document.getElementById('tl-run-pic').hidden);
+  await shot(w.page, '5c-lined-up');
+  // marks that cannot be right, and a program that was changed
+  s.mpos = [-400, -1100, -20]; await w.page.click('#tl-take-b'); await w.page.waitForFunction(() => /apart, but the marks are/.test(document.getElementById('tl-lineup-result').textContent));
+  check('two positions that are not as far apart as the marks: refused', await w.page.isDisabled('#tl-lineup'));
+  s.mpos = [-230, -1100, -20]; await w.page.click('#tl-take-b'); await w.page.waitForFunction(() => !document.getElementById('tl-lineup').disabled);
+  s.files['sign.nc'] = SIGN.replace('X300', 'X301'); s.commands = [];
+  await w.page.close(); w = await open(browser, s);
+  await w.page.click('#tl-lineup'); await w.page.waitForFunction(() => /has changed since the tiles were made/.test(document.getElementById('tl-run-bad').textContent));
+  check('the program was changed: the tile is not written and no zero is sent', s.files['Tiles/sign/sign_tile2of3.nc'] === turned && s.commands.length === 0 && !(await visible(w.page, '#tl-run-pic')));
+  s.files['sign.nc'] = SIGN; s.reply = { status: 'error', message: 'error:9' };
+  await w.page.click('#tl-lineup'); await w.page.waitForFunction(() => /its zero is not set yet.*error:9/.test(document.getElementById('tl-run-bad').textContent));
+  check('the zero is refused after the tile was written: told, with what to do', /Press Line up again/.test(await text(w.page, '#tl-run-bad')));
+  s.reply = null;
+  await w.page.click('button[data-tile="2"]'); await w.page.waitForFunction(() => /Tile 3 of 3 is loaded/.test(document.getElementById('tl-steps-title').textContent));
+  check('another tile: the positions of the last one are gone', s.settings.session.found === null && await w.page.isDisabled('#tl-lineup') && !(await w.page.$('.tl-spot.done')));
   check('no page errors (marks)', w.errors.length === 0, w.errors);
   await w.page.close();
   s.stop();
@@ -184,9 +247,9 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   w = await open(browser, s);
   check('no program: says to load one', /No program is loaded/.test(await text(w.page, '#tl-problem')) && !(await visible(w.page, '#tl-setup')));
   await w.page.close();
-  s.files['drill.nc'] = 'G21 G90\nG0 X0 Y0\nG81 X5 Y5 Z-5 R2 F100\n'; s.loadStored('drill.nc');
+  s.files['drill.nc'] = 'G21 G90\nG0 X0 Y0\nG84 X5 Y5 Z-5 R2 F100\n'; s.loadStored('drill.nc');
   w = await open(browser, s);
-  check('drilling cycles: refused with the line number', /cannot be tiled\. Line 3: drilling cycles/.test(await text(w.page, '#tl-problem')), await text(w.page, '#tl-problem'));
+  check('tapping: refused with the line number', /cannot be tiled\. Line 3: this drilling or tapping cycle/.test(await text(w.page, '#tl-problem')), await text(w.page, '#tl-problem'));
   check('no page errors (refused program)', w.errors.length === 0, w.errors);
   await w.page.close();
   s.files['sign.nc'] = SIGN; s.loadStored('sign.nc'); s.job.status = 'running';
@@ -332,6 +395,68 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   await type(w.page, '#tl-length', '800');
   check('laser mode with a router job: refused, with the setting to change', await w.page.isDisabled('#tl-create') && /set \$32 to 0/.test(await text(w.page, '#tl-errors')));
   await shot(w.page, '9-laser-router');
+  await w.page.close(); s.stop();
+
+  // 9. New in 0.3.0: dowel pins, holes for a probe, inches, the axis, the jog buttons, tiles of 0.2.
+  s = await new Sender({ files: { 'two.nc': P.twoTools(), 'wide.nc': SIGN.replace(/X/g, 'Q').replace(/Y/g, 'X').replace(/Q/g, 'Y').replace(/I(-?\d+) J(-?\d+)/g, 'I$2 J$1') }, tools: [{ toolId: 1, toolNumber: null, diameter: 6 }], jog: true }).listen();
+  s.loadStored('two.nc'); w = await open(browser, s);
+  await type(w.page, '#tl-length', '800'); await type(w.page, '#tl-overlap', '20'); await w.page.check('#tl-align-pins');
+  check('pins: the size is asked, the bit comes from the tool library', /hole size for the dowel pins/.test(await text(w.page, '#tl-errors')) || /Z height of the bottom of the pin holes/.test(await text(w.page, '#tl-errors')), await text(w.page, '#tl-errors'));
+  await type(w.page, '#tl-mark-z', '-21'); await type(w.page, '#tl-mark-size', '8');
+  check('pins: places outside the job are filled in, and the bit is shown', (await w.page.inputValue('#tl-mark-a')) === '-5' && (await w.page.inputValue('#tl-mark-b')) === '165' && (await w.page.getAttribute('#tl-bit', 'placeholder')) === '6', await w.page.inputValue('#tl-mark-a') + ' ' + await w.page.inputValue('#tl-mark-b'));
+  check('pins: how far below the program the holes go is told', /17 mm deeper than the deepest cut/.test(await text(w.page, '#tl-warnings')) && await w.page.isEnabled('#tl-create'), await text(w.page, '#tl-warnings') + await text(w.page, '#tl-errors'));
+  await w.page.$eval('.tl-side', (e) => { e.scrollTop = 260; }); await shot(w.page, '10-pins');
+  await type(w.page, '#tl-mark-size', '5');
+  check('pins: a hole smaller than the bit is refused', /6 mm bit cannot make a hole of 5 mm/.test(await text(w.page, '#tl-errors')) && await w.page.isDisabled('#tl-create'));
+  await type(w.page, '#tl-mark-size', '8');
+  await w.page.click('#tl-create'); await w.page.waitForFunction(() => !document.getElementById('tl-run').hidden);
+  check('pins: tile 1 drills four holes and says so', (s.files['Tiles/two/two_tile1of3.nc'].match(/^G3 .*Z-21 /gm) || []).length === 4 && /two pin holes into the spoilboard/.test(await text(w.page, '#tl-steps')));
+  await w.page.click('#tl-load-next'); await w.page.waitForFunction(() => /Tile 2 of 3 is loaded/.test(document.getElementById('tl-steps-title').textContent));
+  check('pins: tile 2 goes on the pins, zero stays, no marks to take', /sit on the pins/.test(await text(w.page, '#tl-steps')) && /Leave work zero where it is/.test(await text(w.page, '#tl-steps')) && !(await visible(w.page, '#tl-zero-row')));
+  check('no page errors (pins)', w.errors.length === 0, w.errors);
+  await shot(w.page, '10-pins-run');
+  await w.page.close();
+  // the axis that is too long is found; holes for a probe; the jog buttons of ncSender
+  s.loadStored('wide.nc'); w = await open(browser, s);
+  check('a job that is long along X is split along X', /2000 × 300 mm/.test(await text(w.page, '#tl-meta')) && await w.page.$eval('#tl-axis-x', (e) => e.className === 'on') && (await w.page.inputValue('#tl-length')) === '830', await text(w.page, '#tl-meta'));
+  await w.page.check('#tl-align-marks'); await type(w.page, '#tl-mark-z', '-5'); await type(w.page, '#tl-mark-size', '10'); await type(w.page, '#tl-bit', '6');
+  check('marks with a size are holes', await visible(w.page, '#tl-bit-row') && await w.page.isEnabled('#tl-create'), await text(w.page, '#tl-errors'));
+  await w.page.click('#tl-create'); await w.page.waitForFunction(() => !document.getElementById('tl-run').hidden);
+  await w.page.click('#tl-load-next'); await w.page.waitForFunction(() => /Tile 2 of 3 is loaded/.test(document.getElementById('tl-steps-title').textContent));
+  check('with holes the 3D probe is explained, and ncSender\'s jog buttons are in the window', /ncSender's own Center probe/.test(await text(w.page, '#tl-lineup-hint')) && await visible(w.page, '#tl-jog') && (await w.page.$$('nc-jog-control')).length === 1);
+  s.mpos = [-333, -900, -20]; await w.page.waitForFunction(() => /X507/.test(document.getElementById('tl-dro').textContent));
+  check('the position is live', true);
+  await shot(w.page, '11-holes-run');
+  check('no page errors (holes)', w.errors.length === 0, w.errors);
+  await w.page.close(); s.stop();
+  // drilling cycles are tiled
+  s = await new Sender({ files: { 'drill.nc': P.drilling() } }).listen(); s.loadStored('drill.nc'); w = await open(browser, s);
+  await type(w.page, '#tl-length', '800'); await w.page.click('#tl-create'); await w.page.waitForFunction(() => !document.getElementById('tl-run').hidden);
+  check('a drilling program is tiled, as moves', s.saves.length === 3 && s.saves.every((f) => run(s.files[f]).errors.length === 0 && !/G8[1-9]/.test(s.files[f])));
+  await w.page.close(); s.stop();
+  // inches
+  s = await new Sender({ files: { 'a.nc': LINE('G21 G90') }, units: 'imperial' }).listen(); s.loadStored('a.nc'); w = await open(browser, s);
+  check('inches: fields, hints and numbers', (await w.page.inputValue('#tl-length')) === '48' && /Y travel is 49.21 in/.test(await text(w.page, '#tl-length-hint')) && (await text(w.page, '#tl-stat-step')) === '48 in' && (await text(w.page, '#tl-setup .tl-unit')) === 'in', await w.page.inputValue('#tl-length') + await text(w.page, '#tl-length-hint'));
+  await type(w.page, '#tl-length', '31.5'); await w.page.click('#tl-create'); await w.page.waitForFunction(() => !document.getElementById('tl-run').hidden);
+  check('inches: kept in mm, and the tile is cut at 31.5 in', Math.abs(s.settings.tileLength - 800.1) < 1e-6 && /G1 Y800\.1 F500/.test(s.files['Tiles/a/a_tile1of3.nc']));
+  await w.page.click('#tl-load-next'); await w.page.waitForFunction(() => /Tile 2 of 3 is loaded/.test(document.getElementById('tl-steps-title').textContent));
+  check('inches: the step', /31.5 in towards Y minus/.test(await text(w.page, '#tl-steps')) && w.errors.length === 0, w.errors);
+  await w.page.close(); s.stop();
+  // tiles of 0.2: still good, set zero as before, but they cannot be turned
+  s = await new Sender({ files: { 'a.nc': LINE('G21 G90'), 'Tiles/a/a_tile1of2.nc': 'G21', 'Tiles/a/a_tile2of2.nc': 'G21' }, settings: { axis: 'y', tileLength: 1000, session: { source: 'a.nc', sourcePath: 'a.nc', folder: 'Tiles/a', axis: 1, step: 1000, length: 1000, made: 2, marks: true, wcs: null, tiles: [{ path: 'Tiles/a/a_tile1of2.nc', lo: 0, hi: 1000, arrive: [] }, { path: 'Tiles/a/a_tile2of2.nc', lo: 1000, hi: 2000, arrive: [[0, 0], [100, 0]] }], current: 1, found: { tile: 1, a: ['x'], b: [1, 2], at: Date.now() } } } }).listen();
+  s.fail.settings = s.fail.tools = true;
+  s.loadStored('Tiles/a/a_tile2of2.nc'); w = await open(browser, s);
+  check('tiles of 0.2: no warning, nonsense in saved positions is dropped', !(await visible(w.page, '#tl-run-warn')) && !(await w.page.$('.tl-spot.done')));
+  s.mpos = [-600, -900, 0]; await w.page.click('#tl-take-a'); await w.page.waitForFunction(() => document.getElementById('tl-spot-a').className.includes('done'));
+  s.mpos = [-500, -900, 0]; await w.page.click('#tl-take-b'); await w.page.waitForFunction(() => !document.getElementById('tl-lineup').disabled);
+  await w.page.click('#tl-lineup'); await w.page.waitForFunction(() => /made by an earlier version.*create them again/.test(document.getElementById('tl-run-bad').textContent));
+  check('tiles of 0.2: Line up says to create them again, the file is untouched', s.files['Tiles/a/a_tile2of2.nc'] === 'G21' && s.commands.length === 0);
+  s.mpos = [-600, -900, 0]; await w.page.click('#tl-zero'); await w.page.waitForFunction(() => !document.getElementById('tl-run-ok').hidden || !document.getElementById('tl-run-warn').hidden);
+  check('tiles of 0.2: zero from mark A still works', s.commands.join() === 'G21 G10 L20 P0 X0 Y0' && w.errors.length === 0, s.commands);
+  // time passes: nothing is asked again and again after the window is gone
+  await w.page.evaluate(() => { window.__n = 0; const f = window.fetch; window.fetch = function () { window.__n++; return f.apply(this, arguments); }; document.querySelector('.plugin-dialog-content').innerHTML = ''; });
+  await w.page.waitForTimeout(1500); const n1 = await w.page.evaluate(() => window.__n); await w.page.waitForTimeout(1500);
+  check('after the window is closed ncSender is left alone', (await w.page.evaluate(() => window.__n)) === n1 && w.errors.length === 0, w.errors);
   await w.page.close(); s.stop();
 
   await browser.close();
