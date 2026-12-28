@@ -834,7 +834,7 @@ test('check: finds a tile with a cut left out, too deep, too low, outside the ti
   bad((g) => g.replace('M5', 'G0 X900\nG0 Z1\nG0 X0\nG0 Z15\nM5'), /travel too low/); bad((g) => g.replace('M5', 'G0 Y900\nM5'), /outside the tile/); bad((g) => g.replace('M5\n', ''), /spindle or laser on/);
 });
 
-test('Claude: only settings of the window are taken, never lower, faster, too long or nonsense', () => {
+test('AI: only settings of the window are taken, never lower, faster, too long or nonsense', () => {
   const an = TL.analyze(P.sign()), s = { axis: 'y', tileLength: 800 }, o = { travel: [855, 1250] };
   const go = (setting, value) => TL.takeChanges(an, s, o, [{ setting, value, why: 'x' }]);
   [['tileLength', '1300'], ['tileLength', 'abc'], ['tileLength', '5'], ['safeZ', '14'], ['plungeFrom', '4'], ['plungeFeed', '900'], ['plungeFeed', '0'], ['axis', 'z'], ['zero', 'constructor'], ['wholeParts', 'maybe'], ['overlap', '-1'], ['overlap', '600'],
@@ -886,8 +886,8 @@ test('files: the window only talks to ncSender, and sends one kind of machine co
   const fetched = [...ui.matchAll(/(?:getJson|send)\((?:'(?:GET|POST|PUT)', )?'(\/api\/[^'?]+)/g)].map((m) => m[1]);
   fetched.forEach((u) => assert(/^\/api\/(server-state|settings$|tools$|firmware|plugins\/|gcode-files\/(file|file\/save|load)|send-command)/.test(u), u));
   const outside = [...new Set([...HTML.matchAll(/https?:\/\/[^'"\s)<]+/g)].map((m) => m[0]))];
-  assert.deepStrictEqual(outside.filter((u) => u !== 'http://localhost:'), ['https://api.anthropic.com/v1/messages'], 'the only other address is Claude');
-  assert.strictEqual((ui.match(/x-api-key/g) || []).length, 1); assert(!/tl-key|KEY_NAME|readKey/.test(/function settingsToSave[\s\S]*?\n  }/.exec(ui)[0]), 'the key is not saved in ncSender');
+  assert.deepStrictEqual(outside.filter((u) => u !== 'http://localhost:'), ['https://api.anthropic.com/v1/messages', 'https://api.openai.com/v1/responses', 'https://generativelanguage.googleapis.com/v1beta/models/'], 'the only other addresses are the three AIs');
+  assert.strictEqual((ui.match(/x-api-key/g) || []).length, 1); assert(!/tl-key|keyName|readKey|recall/.test(/function settingsToSave[\s\S]*?\n  }/.exec(ui)[0]), 'the key is not saved in ncSender');
   const commands = [...ui.matchAll(/command: ([^,]+),/g)].map((m) => m[1]);
   assert.strictEqual(commands.length, 1, 'one place sends a command');
   const callers = [...ui.matchAll(/(?<!function )\bcommand\(([^)]*)/g)].map((m) => m[1]);

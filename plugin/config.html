@@ -33,6 +33,11 @@
   #tl-root .tl-row > label { flex: 1 1 auto; }
   #tl-root input[type=text] { flex: none; width: 6.4em; min-height: 40px; padding: 6px 8px; border: 1px solid var(--tl-line); border-radius: 8px; background: var(--tl-bg); color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-align: right; }
   #tl-root input[type=password] { flex: 1 1 auto; width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid var(--tl-line); border-radius: 8px; background: var(--tl-bg); color: inherit; font: inherit; }
+  #tl-root .tl-how { margin: 8px 0; padding-left: 20px; font-size: .92em; }
+  #tl-root .tl-how li { margin: 4px 0; }
+  #tl-root .tl-how a { color: var(--tl-accent); text-decoration: underline; overflow-wrap: anywhere; }
+  #tl-root input.tl-wide { flex: 1 1 10em; width: auto; text-align: left; }
+  #tl-root #tl-ai button { padding: 10px 12px; }
   #tl-root #tl-check-out { margin-top: 10px; }
   #tl-root #tl-check-out:empty { display: none; }
   #tl-root .tl-found { margin: 8px 0; padding: 0; list-style: none; font-size: .92em; }
@@ -239,13 +244,25 @@
         <div class="tl-card" id="tl-check-card">
           <h4>Check</h4>
           <div class="tl-hint">Makes the tiles, reads them again and compares them with the program. This is also done every time tiles are created.</div>
-          <div class="tl-buttons"><button type="button" class="tl-btn" id="tl-check">Check the tiles</button><button type="button" class="tl-btn" id="tl-ask">Check with Claude</button></div>
+          <div class="tl-buttons"><button type="button" class="tl-btn" id="tl-check">Check the tiles</button></div>
+          <div class="tl-row" style="flex-wrap:wrap">
+            <label id="tl-ai-label">Ask an AI too</label>
+            <span class="tl-seg" id="tl-ai" role="group" aria-labelledby="tl-ai-label"><button type="button" data-ai="claude">Claude</button><button type="button" data-ai="chatgpt">ChatGPT</button><button type="button" data-ai="gemini">Gemini</button></span>
+          </div>
+          <div class="tl-buttons"><button type="button" class="tl-btn" id="tl-ask">Check with Claude</button></div>
           <div id="tl-check-out" role="status"></div>
           <details class="tl-more" id="tl-key-box">
-            <summary>Claude API key</summary>
-            <div class="tl-hint">Claude needs your own API key from platform.claude.com, and each check is charged to that account. The key is kept in this browser only and is sent to Anthropic only. Sizes, settings, the tile list, the results of the check and a few lines of G-code without comments are sent, not the whole program and not its name.</div>
-            <div class="tl-row"><input type="password" id="tl-key" autocomplete="off" spellcheck="false" aria-label="Claude API key" placeholder="sk-ant-…"></div>
-            <div class="tl-buttons"><button type="button" class="tl-btn" id="tl-key-save">Save key</button><button type="button" class="tl-btn" id="tl-key-forget">Forget key</button></div>
+            <summary id="tl-key-title">Claude API key</summary>
+            <ol class="tl-how">
+              <li>Open <a id="tl-key-link" target="_blank" rel="noopener noreferrer"></a> and sign in.</li>
+              <li>Press <b id="tl-key-press"></b> and copy the key. Add credit to the account if it asks for it.</li>
+              <li>Paste the key here and press <b>Save</b>.</li>
+            </ol>
+            <div class="tl-row"><input type="password" id="tl-key" autocomplete="off" spellcheck="false" aria-label="API key"></div>
+            <div class="tl-row"><label for="tl-model">Model</label><input type="text" class="tl-wide" id="tl-model" autocomplete="off" spellcheck="false"></div>
+            <div class="tl-hint">Leave the model empty to use the one shown in grey.</div>
+            <div class="tl-hint" id="tl-key-hint"></div>
+            <div class="tl-buttons"><button type="button" class="tl-btn" id="tl-key-save">Save</button><button type="button" class="tl-btn" id="tl-key-forget">Forget key</button></div>
           </details>
         </div>
 
@@ -1455,8 +1472,8 @@ var TL = (function () {
     return { ok: checks.every(function (c) { return c.ok; }), checks: checks, program: whole, tiles: tiles, tilesCut: sum };
   }
 
-  // ---- What Claude may change ----
-  // changes: [{ setting, value, why }] as Claude sent them, values as text and lengths in mm. Only settings of this
+  // ---- What an AI may change ----
+  // changes: [{ setting, value, why }] as the AI sent them, values as text and lengths in mm. Only settings of this
   // window, never a height that is lower or a plunge that is faster than the program's own, and only when the tiles
   // can still be made. Answers the settings to use, what is changed, and what was turned down and why.
   function takeChanges(an, settings, opts, changes) {
@@ -2129,13 +2146,54 @@ var TL = (function () {
   });
 
   // ---- Checking ----
-  // The check is worked out here and needs nothing else. Claude reads its results and may propose other settings;
-  // it never writes G-code, never sends a command, and nothing is changed before the person presses Use these settings.
-  var CLAUDE = { url: 'https://api.anthropic.com/v1/messages', model: 'claude-opus-5-6', version: '2026-10-21', wait: 180000 };
-  var KEY_NAME = 'community.tiling.claude-key', keyNow = null, checked = null, asking = null, undo = null;
-  function readKey() { try { return keyNow || window.localStorage.getItem(KEY_NAME) || ''; } catch (e) { return keyNow || ''; } }
-  function writeKey(k) { keyNow = k || null; try { if (k) window.localStorage.setItem(KEY_NAME, k); else window.localStorage.removeItem(KEY_NAME); } catch (e) { /* kept until the window closes */ } }
-  function showKey() { var k = readKey(); $('tl-key').value = ''; $('tl-key').placeholder = k ? 'Saved, ends in ' + k.slice(-4) : 'sk-ant-…'; show($('tl-key-forget'), !!k); }
+  // The check is worked out here and needs nothing else. An AI (Claude, ChatGPT or Gemini) reads its results and may
+  // propose other settings; it never writes G-code, never sends a command, and nothing is changed before the person
+  // presses Use these settings.
+  // request: what is sent. answer: the text of a complete answer, or null.
+  var AIS = {
+    claude: { name: 'Claude', page: 'platform.claude.com/settings/keys', press: 'Create key', company: 'Anthropic', model: 'claude-opus-5-6', keyName: 'community.tiling.claude-key', like: 'sk-ant-…',
+      request: function (key, model, data) {
+        return { url: 'https://api.anthropic.com/v1/messages', headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' },
+          body: { model: model, max_tokens: 16000, system: BRIEF, messages: [{ role: 'user', content: data }], output_config: { format: { type: 'json_schema', schema: REPLY } } } };
+      },
+      answer: function (j) { return j.stop_reason === 'end_turn' ? texts(j.content, 'text') : null; } },
+    chatgpt: { name: 'ChatGPT', page: 'platform.openai.com/api-keys', press: 'Create new secret key', company: 'OpenAI', model: 'gpt-6.3-astra', keyName: 'community.tiling.chatgpt-key', like: 'sk-…',
+      request: function (key, model, data) {
+        return { url: 'https://api.openai.com/v1/responses', headers: { authorization: 'Bearer ' + key },
+          body: { model: model, max_output_tokens: 16000, store: false, instructions: BRIEF, input: data, text: { format: { type: 'json_schema', name: 'tiling_check', strict: true, schema: REPLY } } } };
+      },
+      answer: function (j) {
+        if (j.status !== 'completed' || !Array.isArray(j.output)) return null;
+        return j.output.filter(function (o) { return o && o.type === 'message'; }).map(function (o) { return texts(o.content, 'output_text') || ''; }).join('') || null;
+      } },
+    gemini: { name: 'Gemini', page: 'aistudio.google.com/apikey', press: 'Create API key', company: 'Google', model: 'gemini-4-argon', keyName: 'community.tiling.gemini-key', like: 'Gemini API key',
+      request: function (key, model, data) {
+        return { url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', headers: { 'x-goog-api-key': key },
+          body: { systemInstruction: { parts: [{ text: BRIEF }] }, contents: [{ role: 'user', parts: [{ text: data }] }], generationConfig: { maxOutputTokens: 16000, responseMimeType: 'application/json', responseJsonSchema: REPLY } } };
+      },
+      answer: function (j) {
+        var c = Array.isArray(j.candidates) && j.candidates[0];
+        if (!c || c.finishReason !== 'STOP' || !c.content || !Array.isArray(c.content.parts)) return null;
+        return c.content.parts.filter(function (p) { return p && !p.thought && typeof p.text === 'string'; }).map(function (p) { return p.text; }).join('') || null;
+      } }
+  };
+  var AI_WAIT = 180000, checked = null, asking = null, undo = null, kept = {};
+  function texts(list, type) { return Array.isArray(list) ? list.filter(function (c) { return c && c.type === type && typeof c.text === 'string'; }).map(function (c) { return c.text; }).join('') || null : null; }
+  // Kept in this browser, never in ncSender's settings, which everyone on the network can read.
+  function recall(name) { try { return kept[name] !== undefined ? kept[name] : window.localStorage.getItem(name) || ''; } catch (e) { return kept[name] || ''; } }
+  function keep(name, v) { kept[name] = v; try { if (v) window.localStorage.setItem(name, v); else window.localStorage.removeItem(name); } catch (e) { /* kept until the window closes */ } }
+  function aiNow() { var id = recall('community.tiling.ai'); return AIS.hasOwnProperty(id) ? AIS[id] : AIS.claude; }
+  function readKey() { return recall(aiNow().keyName); }
+  function readModel() { return recall(aiNow().keyName + '.model') || aiNow().model; }
+  function showKey() {
+    var ai = aiNow(), k = readKey(), all = $('tl-ai').querySelectorAll('button'), i, on;
+    for (i = 0; i < all.length; i++) { on = AIS[all[i].getAttribute('data-ai')] === ai; all[i].className = on ? 'on' : ''; all[i].setAttribute('aria-pressed', on); }
+    $('tl-ask').textContent = 'Check with ' + ai.name; $('tl-key-title').textContent = ai.name + ' API key';
+    $('tl-key-hint').textContent = 'Each check is charged to that account; a normal ' + ai.name + ' subscription does not include it. The key is kept in this browser only and is sent to ' + ai.company + ' only. Sizes, settings, the tile list, the results of the check and a few lines of G-code without comments are sent, not the whole program and not its name.';
+    $('tl-key-link').textContent = ai.page; $('tl-key-link').href = 'https://' + ai.page; $('tl-key-press').textContent = ai.press;
+    $('tl-key').value = ''; $('tl-key').placeholder = k ? 'Saved, ends in ' + k.slice(-4) : ai.like; show($('tl-key-forget'), !!k);
+    $('tl-model').value = recall(ai.keyName + '.model'); $('tl-model').placeholder = ai.model;
+  }
   function planKey() { return program ? program.name + '|' + program.text.length + '|' + JSON.stringify(settings) : ''; }
   function clearCheck() { checked = null; if (asking) { asking.abort(); asking = null; } undo = null; $('tl-check-out').innerHTML = ''; }
   function item(kind, text, small) { return '<li class="' + kind + '">' + esc(text) + (small ? '<small>' + esc(small) + '</small>' : '') + '</li>'; }
@@ -2166,11 +2224,22 @@ var TL = (function () {
     }, 30);
   }
   $('tl-check').addEventListener('click', function () { startCheck(null); });
-  $('tl-key-save').addEventListener('click', function () { var k = $('tl-key').value.trim(); if (k) { writeKey(k); $('tl-key-box').open = false; } showKey(); });
-  $('tl-key-forget').addEventListener('click', function () { writeKey(''); showKey(); });
+  $('tl-ai').addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('button[data-ai]') : null;
+    if (!b || busy || AIS[b.getAttribute('data-ai')] === aiNow()) return;
+    clearCheck(); keep('community.tiling.ai', b.getAttribute('data-ai')); showKey();
+  });
+  $('tl-key-save').addEventListener('click', function () {
+    var k = $('tl-key').value.trim(), m = $('tl-model').value.trim(), ai = aiNow();
+    if (k) keep(ai.keyName, k);
+    keep(ai.keyName + '.model', m === ai.model ? '' : m);
+    if (readKey()) $('tl-key-box').open = false;
+    showKey();
+  });
+  $('tl-key-forget').addEventListener('click', function () { keep(aiNow().keyName, ''); showKey(); });
 
-  // What Claude is told: numbers and settings, and the start and end of some tiles without their comments.
-  function forClaude() {
+  // What the AI is told: numbers and settings, and the start and end of some tiles without their comments.
+  function forAi() {
     function r(v) { return typeof v === 'number' && isFinite(v) ? Math.round(v * 1000) / 1000 : null; }
     function box(m) { return m ? { x: [r(m.min[0]), r(m.max[0])], y: [r(m.min[1]), r(m.max[1])], lowestZ: r(m.low), lowestTravelZ: r(m.rapidLow), cutLength: r(m.cut), lines: m.lines } : null; }
     function some(code) { var l = code.replace(/\([^)]*\)|;.*$/gm, '').split('\n').filter(function (t) { return t.trim(); }); return l.length > 45 ? l.slice(0, 35).concat('...', l.slice(-8)) : l; }
@@ -2197,25 +2266,27 @@ var TL = (function () {
     findings: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['level', 'text'], properties: { level: { type: 'string', enum: ['ok', 'warning', 'problem'] }, text: { type: 'string' } } } },
     changes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['setting', 'value', 'why'], properties: {
       setting: { type: 'string', enum: ['axis', 'tileLength', 'overlap', 'wholeParts', 'evenTiles', 'skipUnusedTools', 'zero', 'safeZ', 'plungeFrom', 'plungeFeed'] }, value: { type: 'string' }, why: { type: 'string' } } } } } };
-  function whyNot(status, j) {
-    var m = j && j.error && j.error.message;
-    if (status === 401 || status === 403) return 'The API key was not accepted. Check it under Claude API key.';
-    if (status === 429) return 'Too many requests, or the limit of your account is reached. Try again later.';
-    if (status === 529 || status >= 500) return 'Claude is busy or not available at the moment. Try again in a minute.';
-    return 'Claude did not take the request (' + status + (m ? ': ' + m : '') + ').';
+  function whyNot(ai, status, j) {
+    var e = (Array.isArray(j) ? j[0] : j) || {}, m = e.error && e.error.message;
+    if (status === 401 || status === 403 || (status === 400 && /api key/i.test(m || ''))) return 'The API key was not accepted. Check it under ' + ai.name + ' API key.';
+    if (status === 404) return ai.name + ' does not know the model ' + readModel() + '. Enter another one under ' + ai.name + ' API key.';
+    if (status === 429) return 'Too many requests, or the limit or credit of your account is used up. Look at your account, or try again later.';
+    if (status >= 500) return ai.name + ' is busy or not available at the moment. Try again in a minute.';
+    return ai.name + ' did not take the request (' + status + (m ? ': ' + m : '') + ').';
   }
-  function askClaude(key, data, signal) {
-    return fetch(CLAUDE.url, { method: 'POST', signal: signal, headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': CLAUDE.version, 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: CLAUDE.model, max_tokens: 16000, system: BRIEF, messages: [{ role: 'user', content: JSON.stringify(data) }], output_config: { effort: 'medium', format: { type: 'json_schema', schema: REPLY } } }) }).then(function (r) {
-      return r.json().catch(function () { return null; }).then(function (j) {
-        if (!r.ok) throw new Error(whyNot(r.status, j));
-        if (!j || j.stop_reason !== 'end_turn' || !Array.isArray(j.content)) throw new Error('Claude did not give a complete answer. Try again.');
-        var text = j.content.filter(function (c) { return c && c.type === 'text'; }).map(function (c) { return c.text; }).join(''), a;
+  function askAi(ai, key, model, data, signal) {
+    var q = ai.request(key, model, JSON.stringify(data));
+    q.headers['content-type'] = 'application/json';
+    return fetch(q.url, { method: 'POST', signal: signal, headers: q.headers, body: JSON.stringify(q.body) }).then(function (r) {
+      return r.json().catch(function (e) { if (e && e.name === 'AbortError') throw e; return null; }).then(function (j) {
+        if (!r.ok) throw new Error(whyNot(ai, r.status, j));
+        var text = j && ai.answer(j), a;
+        if (!text) throw new Error(ai.name + ' did not give a complete answer. Try again.');
         try { a = JSON.parse(text); } catch (e) { a = null; }
-        if (!a || typeof a.summary !== 'string' || !Array.isArray(a.findings) || !Array.isArray(a.changes)) throw new Error('The answer of Claude could not be read. Try again.');
+        if (!a || typeof a.summary !== 'string' || !Array.isArray(a.findings) || !Array.isArray(a.changes)) throw new Error('The answer of ' + ai.name + ' could not be read. Try again.');
         return a;
       });
-    }, function (e) { if (e && e.name === 'AbortError') throw e; throw new Error("Claude couldn't be reached. Is this device on the internet?"); });
+    }, function (e) { if (e && e.name === 'AbortError') throw e; throw new Error(ai.name + " couldn't be reached. Is this device on the internet, and is the API key right?"); });
   }
   var LABEL = { axis: 'Split along', tileLength: 'Tile length', overlap: 'Overlap', wholeParts: 'Keep parts whole', evenTiles: 'Tiles of the same length', skipUnusedTools: 'Leave out unused tool changes', zero: 'Work zero', safeZ: 'Safe height (Z)', plungeFrom: 'Rapid down to (Z)', plungeFeed: 'Plunge feed' };
   function shownValue(key, v) {
@@ -2225,31 +2296,31 @@ var TL = (function () {
     if (v === null || v === undefined) return 'from the program';
     return key === 'plungeFeed' ? num(v / U, 1) + (inches ? ' in/min' : ' mm/min') : TL.len(v);
   }
-  function showAnswer(a) {
+  function showAnswer(ai, a) {
     var got = TL.takeChanges(an, settings, planOptions(), a.changes), failed = !checked.result.ok || checked.facts.some(function (f) { return f.level === 'problem'; });
     var kind = failed || a.verdict === 'fix' ? 'bad' : a.verdict === 'good' && !a.findings.some(function (f) { return f && f.level === 'problem'; }) ? 'good' : 'warn';
     checked.next = got.taken.length ? got.settings : null;
-    put(checked.html + '<div class="tl-msg ' + kind + '" id="tl-claude"><b>Claude:</b> ' + esc(a.summary) + '</div><ul class="tl-found">' +
+    put(checked.html + '<div class="tl-msg ' + kind + '" id="tl-ai-said"><b>' + ai.name + ':</b> ' + esc(a.summary) + '</div><ul class="tl-found">' +
       a.findings.slice(0, 8).filter(function (f) { return f && typeof f.text === 'string'; }).map(function (f) { return item(f.level === 'problem' || f.level === 'warning' ? f.level : 'ok', f.text); }).join('') +
       got.taken.map(function (t) { return item('change', LABEL[t.setting] + ': ' + shownValue(t.setting, t.from) + ' to ' + shownValue(t.setting, t.to), t.why); }).join('') +
       got.refused.map(function (t) { return item('warning', 'Not used: ' + (LABEL[t.setting] || t.setting) + ' ' + t.value, t.reason); }).join('') + '</ul>' +
       (got.taken.length ? '<div class="tl-buttons"><button type="button" class="tl-btn primary" id="tl-use">Use these settings</button></div>' : '') +
-      '<div class="tl-hint">Claude can be wrong. Look at every tile in the visualizer before you cut it.</div>');
+      '<div class="tl-hint">' + ai.name + ' can be wrong. Look at every tile in the visualizer before you cut it.</div>');
   }
   $('tl-ask').addEventListener('click', function () {
-    if (!readKey()) { $('tl-key-box').open = true; $('tl-key').focus(); put('<div class="tl-hint">Save your Claude API key first.</div>'); return; }
+    if (!readKey()) { $('tl-key-box').open = true; $('tl-key').focus(); put('<div class="tl-hint">Save your ' + aiNow().name + ' API key first.</div>'); return; }
     startCheck(function () {
-      var stop = window.AbortController ? new AbortController() : { signal: undefined, abort: function () {} }, mine = checked, late = false, timer;
-      asking = stop; put(checked.html + '<div class="tl-hint">Claude is looking at the tiles…</div>');
-      timer = setTimeout(function () { late = true; stop.abort(); }, CLAUDE.wait);
-      askClaude(readKey(), forClaude(), stop.signal).then(function (a) {
+      var stop = window.AbortController ? new AbortController() : { signal: undefined, abort: function () {} }, mine = checked, late = false, timer, ai = aiNow();
+      asking = stop; put(checked.html + '<div class="tl-hint">' + ai.name + ' is looking at the tiles…</div>');
+      timer = setTimeout(function () { late = true; stop.abort(); }, AI_WAIT);
+      askAi(ai, readKey(), readModel(), forAi(), stop.signal).then(function (a) {
         clearTimeout(timer);
         if (gone() || asking !== stop || checked !== mine) return;
-        asking = null; showAnswer(a);
+        asking = null; showAnswer(ai, a);
       }).catch(function (e) {
         clearTimeout(timer);
         if (gone() || asking !== stop || checked !== mine) return;
-        asking = null; put(mine.html + '<div class="tl-msg bad">' + esc(late ? 'Claude took too long to answer. Try again.' : e && e.message || e) + '</div>');
+        asking = null; put(mine.html + '<div class="tl-msg bad">' + esc(late ? ai.name + ' took too long to answer. Try again.' : e && e.message || e) + '</div>');
       });
     });
   });

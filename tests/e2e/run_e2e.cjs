@@ -499,10 +499,10 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   answer = () => reply({ verdict: 'look', summary: 'A <b>longer</b> tile saves a move.', findings: [{ level: 'warning', text: 'The last tile holds few parts.' }], changes: [{ setting: 'tileLength', value: '250', why: 'Your travel allows it.' }, { setting: 'safeZ', value: '1', why: 'Faster.' }, { setting: 'zero', value: 'fl', why: 'Easy to reach.' }] });
   await w.page.click('#tl-ask'); await done('longer');
   const sent = asked[0];
-  check('Claude: the request is what the API wants', sent.headers['x-api-key'] === 'sk-ant-test-1234' && sent.headers['anthropic-version'] === '2026-10-21' && sent.headers['anthropic-dangerous-direct-browser-access'] === 'true' && sent.body.model === 'claude-opus-5-6' && sent.body.output_config.format.type === 'json_schema', JSON.stringify(sent.headers));
+  check('Claude: the request is what the API wants', sent.headers['x-api-key'] === 'sk-ant-test-1234' && sent.headers['anthropic-version'] === '2026-10-21' && sent.headers['anthropic-dangerous-direct-browser-access'] === 'true' && sent.body.model === 'claude-opus-5-6' && !('effort' in sent.body.output_config) && sent.body.output_config.format.type === 'json_schema', JSON.stringify(sent.headers));
   const data = JSON.parse(sent.body.messages[0].content);
   check('Claude: is told the numbers, not the whole program, its name or its comments', data.tiles.length === 3 && data.tiles[1].movedHereBecauseTheyDidNotFit === 12 && data.check.every((c) => c.ok !== false) && !/discs|Tiling: tile/.test(sent.body.messages[0].content) && sent.body.messages[0].content.length < DISCS.length / 2, sent.body.messages[0].content.length);
-  check('Claude: the answer is shown as text, a lower safe height is turned down', !(await w.page.$('#tl-claude b + b')) && /Tile length: 230 mm to 250 mm/.test(await out()) && /Not used: Safe height \(Z\) 1/.test(await out()) && (await w.page.inputValue('#tl-length')) === '230', await out());
+  check('Claude: the answer is shown as text, a lower safe height is turned down', !(await w.page.$('#tl-ai-said b + b')) && /Tile length: 230 mm to 250 mm/.test(await out()) && /Not used: Safe height \(Z\) 1/.test(await out()) && (await w.page.inputValue('#tl-length')) === '230', await out());
   await w.page.$eval('#tl-check-card', (e) => e.scrollIntoView()); await shot(w.page, '14-claude');
   await w.page.click('#tl-use'); await done('settings are changed');
   check('Claude: Use these settings fills them in, checks again and saves nothing', (await w.page.inputValue('#tl-length')) === '250' && await w.page.$eval('[data-zero=fl]', (e) => e.className === 'on') && s.saves.length === 0 && s.commands.length === 0);
@@ -511,10 +511,42 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
     ['no internet', () => 'drop', "couldn't be reached"], ['a cut-off answer', () => reply({}, 'max_tokens'), 'complete answer'], ['a refusal', () => reply({}, 'refusal'), 'complete answer'], ['an answer that is not JSON', () => ({ body: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'hi' }] } }), 'could not be read'], ['an empty answer', () => ({ raw: '' }), 'complete answer'], ['nonsense in the lists', () => reply({ findings: [null, 5, {}], changes: [null, { setting: 'markZ', value: '-99', why: '' }] }), 'Looks fine']]) {
     answer = a; await w.page.click('#tl-ask'); await done(re); check('Claude: ' + name + ' is told, and the check stays', /Every cut of the program is in a tile/.test(await out()) && !(await w.page.$('#tl-use')) && await w.page.isEnabled('#tl-ask'));
   }
+  // ChatGPT and Gemini: their own keys, requests and answers
+  const others = [];
+  for (const host of ['https://api.openai.com/**', 'https://generativelanguage.googleapis.com/**']) await w.page.route(host, async (route) => {
+    const q = route.request(), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (q.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: cors });
+    others.push({ url: q.url(), headers: q.headers(), body: JSON.parse(q.postData()) }); const a = answer();
+    return route.fulfill({ status: a.status || 200, headers: Object.assign({ 'content-type': 'application/json' }, cors), body: JSON.stringify(a.body) });
+  });
+  const aiText = (o) => JSON.stringify(Object.assign({ verdict: 'good', summary: 'Hello from the other one.', findings: [], changes: [{ setting: 'overlap', value: '10', why: 'x' }] }, o)), before3 = asked.length;
+  await w.page.click('[data-ai=chatgpt]');
+  check('ChatGPT: chosen, without a key of its own yet', (await text(w.page, '#tl-ask')) === 'Check with ChatGPT' && (await w.page.getAttribute('#tl-key-link', 'href')) === 'https://platform.openai.com/api-keys' && /Create new secret key/.test(await text(w.page, '.tl-how')) && (await w.page.getAttribute('#tl-key', 'placeholder')) === 'sk-…' && (await w.page.getAttribute('#tl-model', 'placeholder')) === 'gpt-6.3-astra');
+  await w.page.click('#tl-ask'); check('ChatGPT: the key of Claude is not used for it', /Save your ChatGPT API key first/.test(await out()) && others.length === 0);
+  await w.page.fill('#tl-key', 'sk-openai-5678'); await w.page.click('#tl-key-save');
+  answer = () => ({ body: { status: 'completed', output: [{ type: 'reasoning', summary: [] }, { type: 'message', content: [{ type: 'output_text', text: aiText() }] }] } });
+  await w.page.click('#tl-ask'); await done('Hello from'); let o1 = others[0];
+  check('ChatGPT: the request and the answer', o1.url === 'https://api.openai.com/v1/responses' && o1.headers.authorization === 'Bearer sk-openai-5678' && !o1.headers['x-api-key'] && o1.body.model === 'gpt-6.3-astra' && o1.body.store === false && o1.body.text.format.strict === true && /ChatGPT: Hello/.test(await out()) && /Overlap: 0 mm to 10 mm/.test(await out()) && /ChatGPT can be wrong/.test(await out()), await out());
+  answer = () => ({ body: { status: 'incomplete', output: [] } }); await w.page.click('#tl-ask'); await done('ChatGPT did not give a complete answer');
+  answer = () => ({ body: { status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'no' }] }] } }); await w.page.click('#tl-ask'); await done('is looking'); await done('ChatGPT did not give a complete answer');
+  answer = () => ({ status: 404, body: { error: { message: 'x' } } }); await w.page.click('#tl-ask'); await done('does not know the model gpt-6.3-astra');
+  await w.page.click('[data-ai=gemini]'); check('Gemini: the last answer goes away with the choice', (await out()) === '' && (await text(w.page, '#tl-ask')) === 'Check with Gemini');
+  await w.page.$eval('#tl-key-box', (e) => { e.open = true; }); await w.page.fill('#tl-key', 'AIza-9999'); await w.page.fill('#tl-model', 'gemini-x/../y'); await w.page.click('#tl-key-save');
+  answer = () => ({ body: { candidates: [{ finishReason: 'STOP', content: { parts: [{ thought: true, text: 'hm' }, { text: aiText() }] } }] } });
+  await w.page.click('#tl-ask'); await done('Hello from'); o1 = others[others.length - 1];
+  check('Gemini: the request, another model and the answer', o1.url === 'https://generativelanguage.googleapis.com/v1beta/models/gemini-x%2F..%2Fy:generateContent' && o1.headers['x-goog-api-key'] === 'AIza-9999' && !o1.headers.authorization && !!o1.body.generationConfig.responseJsonSchema && /Gemini: Hello/.test(await out()), o1.url);
+  await w.page.$eval('#tl-key-box', (e) => { e.open = true; }); await w.page.fill('#tl-model', ''); await w.page.click('#tl-key-save');
+  for (const [a, re] of [[() => ({ body: { candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: aiText() }] } }] } }), 'Gemini did not give a complete answer'], [() => ({ body: { promptFeedback: {} } }), 'Gemini did not give a complete answer'], [() => ({ status: 400, body: { error: { message: 'API key not valid.' } } }), 'key was not accepted'], [() => ({ status: 429, body: {} }), 'credit of your account']]) { answer = a; await w.page.click('#tl-ask'); await done(re); }
+  await w.page.$eval('#tl-key-box', (e) => { e.open = true; e.scrollIntoView(); }); await shot(w.page, '16-key');
+  check('Gemini: the link to its own key page opens outside the window', (await w.page.$eval('#tl-key-link', (e) => [e.href, e.target, e.rel, e.textContent].join())) === 'https://aistudio.google.com/apikey,_blank,noopener noreferrer,aistudio.google.com/apikey');
+  check('Gemini: an empty model is the suggested one again', /models\/gemini-4-argon:/.test(others[others.length - 1].url));
+  await w.page.$eval('#tl-check-card', (e) => e.scrollIntoView()); await shot(w.page, '16-gemini');
+  check('AI: three keys, each only in the browser and only for its own company', asked.length === before3 && !/sk-openai|AIza|sk-ant/.test(JSON.stringify([s.settings, s.puts])) && !others.some((q) => /sk-ant/.test(JSON.stringify(q))) && await w.page.evaluate(() => localStorage.getItem('community.tiling.claude-key') === 'sk-ant-test-1234' && localStorage.getItem('community.tiling.ai') === 'gemini'));
+  await w.page.$eval('#tl-key-box', (e) => { e.open = true; }); await w.page.click('#tl-key-forget'); await w.page.click('[data-ai=chatgpt]'); await w.page.click('#tl-key-forget'); await w.page.click('[data-ai=claude]'); check('Claude: its key of 0.5.0 is still there, and its own link', (await w.page.getAttribute('#tl-key-link', 'href')) === 'https://platform.claude.com/settings/keys' && /1234/.test(await w.page.getAttribute('#tl-key', 'placeholder')));
+  await w.page.$eval('#tl-key-box', (e) => { e.open = false; });
   answer = () => Object.assign(reply({ summary: 'Too late.' }), { wait: 700 });
   await w.page.click('#tl-ask'); await done('looking at'); await type(w.page, '#tl-length', '240'); await w.page.waitForTimeout(1100);
   check('Claude: an answer about other settings is not shown', (await out()) === '', await out());
-  await w.page.click('#tl-key-box summary'); await w.page.click('#tl-key-forget'); check('Claude: the key can be forgotten', await w.page.evaluate(() => localStorage.length) === 0 && !(await w.page.isVisible('#tl-key-forget')));
+  await w.page.click('#tl-key-box summary'); await w.page.click('#tl-key-forget'); check('Claude: the key can be forgotten', await w.page.evaluate(() => Object.keys(localStorage).filter((k) => /key$/.test(k)).length) === 0 && !(await w.page.isVisible('#tl-key-forget')));
   await type(w.page, '#tl-length', '230'); await w.page.check('#tl-align-marks'); await type(w.page, '#tl-mark-a', '-420'); await type(w.page, '#tl-mark-b', '420'); await type(w.page, '#tl-mark-z', '-0.5');
   await w.page.click('#tl-create'); await w.page.waitForFunction(() => !document.getElementById('tl-run').hidden);
   await w.page.close(); w = await open(browser, s); await w.page.click('#tl-load-next'); await w.page.waitForFunction(() => /Tile 2 of 3 is loaded/.test(document.getElementById('tl-steps-title').textContent));
