@@ -14,7 +14,8 @@ const SHOTS = process.argv[2] || null;
 const HTML = fs.readFileSync(path.join(ROOT, 'plugin', 'config.html'), 'utf8');
 const sandbox = {};
 vm.runInNewContext(/\/\* TL-CORE-START[\s\S]*?\/\* TL-CORE-END \*\//.exec(HTML)[0] + '\nthis.TL = TL;', sandbox);
-const TL = sandbox.TL;
+const TL = sandbox.TL, planReal = TL.plan;
+TL.plan = (an, s, o) => planReal(an, Object.assign({ wholeParts: false }, s), o);   // as the simulated ncSender's settings, see sim.cjs
 
 let failed = 0, count = 0;
 function check(name, cond, detail) {
@@ -476,6 +477,59 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   check('zero with marks: the turned tile and the zero line match', /G10 L20 P\d X-290 Y-800$/.test(s.commands.join()) && s.files['Tiles/sign/sign_tile2of3.nc'] === TL.generate(SIGN, TL.analyze(SIGN), zp, 1, TL.lineUp(zp.tiles[1].arrive, s.settings.session.found.a, s.settings.session.found.b).turn).gcode, s.commands);
   check('zero with marks: no page errors', w.errors.length === 0, w.errors);
   await w.page.close(); s.stop();
+  // 11. New in 0.5.0: whole parts, the check, and Claude (a stand-in answers for api.anthropic.com).
+  const DISCS = P.discs();
+  s = await new Sender({ files: { 'discs.nc': DISCS }, whole: true, settings: {}, fw: { 131: '260' }, tools: [{ toolId: 1, toolNumber: null, diameter: 6 }] }).listen(); s.loadStored('discs.nc'); w = await open(browser, s);
+  const asked = []; let answer = null;
+  await w.page.route('https://api.anthropic.com/**', async (route) => {
+    const q = route.request(); if (q.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+    asked.push({ headers: q.headers(), body: JSON.parse(q.postData()) }); const a = answer(); if (a === 'drop') return route.abort(); if (a.wait) await new Promise((r) => setTimeout(r, a.wait));
+    return route.fulfill({ status: a.status || 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: a.raw !== undefined ? a.raw : JSON.stringify(a.body) }).catch(() => {});
+  });
+  const reply = (o, stop) => ({ body: { stop_reason: stop || 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify(Object.assign({ verdict: 'good', summary: 'Looks fine.', findings: [], changes: [] }, o)) }] } });
+  const out = () => text(w.page, '#tl-check-out'), done = (re) => w.page.waitForFunction((r) => new RegExp(r).test(document.getElementById('tl-check-out').textContent), re);
+  await type(w.page, '#tl-length', '230');
+  check('whole parts: on by itself, and what moved is told', await w.page.isChecked('#tl-whole') && /108 parts are cut whole, 24 moved to the next tile because they did not fit/.test(await text(w.page, '#tl-summary')) && /move 200 mm/.test(await text(w.page, '#tl-tile-list')) && await w.page.isDisabled('#tl-even'), await text(w.page, '#tl-summary') + await text(w.page, '#tl-tile-list'));
+  await w.page.waitForTimeout(120); await shot(w.page, '14-whole');
+  await w.page.click('#tl-check'); await done('Every cut');
+  check('check: all good, without a key and without the internet', (await w.page.$$('#tl-check-out li.ok')).length === 8 && !(await w.page.$('#tl-check-out li.problem')) && asked.length === 0, await out());
+  await w.page.click('#tl-ask'); check('Claude: a key is asked for first', /Save your Claude API key first/.test(await out()) && await w.page.isVisible('#tl-key') && asked.length === 0);
+  await w.page.fill('#tl-key', ' sk-ant-test-1234 '); await w.page.click('#tl-key-save');
+  check('Claude: the key is kept in the browser, not in ncSender, and not shown', !JSON.stringify([s.settings, s.puts]).includes('sk-ant') && (await w.page.getAttribute('#tl-key', 'placeholder')) === 'Saved, ends in 1234' && (await w.page.inputValue('#tl-key')) === '');
+  answer = () => reply({ verdict: 'look', summary: 'A <b>longer</b> tile saves a move.', findings: [{ level: 'warning', text: 'The last tile holds few parts.' }], changes: [{ setting: 'tileLength', value: '250', why: 'Your travel allows it.' }, { setting: 'safeZ', value: '1', why: 'Faster.' }, { setting: 'zero', value: 'fl', why: 'Easy to reach.' }] });
+  await w.page.click('#tl-ask'); await done('longer');
+  const sent = asked[0];
+  check('Claude: the request is what the API wants', sent.headers['x-api-key'] === 'sk-ant-test-1234' && sent.headers['anthropic-version'] === '2026-10-21' && sent.headers['anthropic-dangerous-direct-browser-access'] === 'true' && sent.body.model === 'claude-opus-5-6' && sent.body.output_config.format.type === 'json_schema', JSON.stringify(sent.headers));
+  const data = JSON.parse(sent.body.messages[0].content);
+  check('Claude: is told the numbers, not the whole program, its name or its comments', data.tiles.length === 3 && data.tiles[1].movedHereBecauseTheyDidNotFit === 12 && data.check.every((c) => c.ok !== false) && !/discs|Tiling: tile/.test(sent.body.messages[0].content) && sent.body.messages[0].content.length < DISCS.length / 2, sent.body.messages[0].content.length);
+  check('Claude: the answer is shown as text, a lower safe height is turned down', !(await w.page.$('#tl-claude b + b')) && /Tile length: 230 mm to 250 mm/.test(await out()) && /Not used: Safe height \(Z\) 1/.test(await out()) && (await w.page.inputValue('#tl-length')) === '230', await out());
+  await w.page.$eval('#tl-check-card', (e) => e.scrollIntoView()); await shot(w.page, '14-claude');
+  await w.page.click('#tl-use'); await done('settings are changed');
+  check('Claude: Use these settings fills them in, checks again and saves nothing', (await w.page.inputValue('#tl-length')) === '250' && await w.page.$eval('[data-zero=fl]', (e) => e.className === 'on') && s.saves.length === 0 && s.commands.length === 0);
+  await w.page.click('#tl-undo'); await done('as they were'); check('Claude: Undo', (await w.page.inputValue('#tl-length')) === '230' && !(await w.page.$('#tl-zero-grid .on')));
+  for (const [name, a, re] of [['a wrong key', () => ({ status: 401, body: { error: { message: 'x' } } }), 'key was not accepted'], ['too many requests', () => ({ status: 429, body: {} }), 'Too many requests'], ['overloaded', () => ({ status: 529, raw: 'x' }), 'busy'], ['a refused request', () => ({ status: 400, body: { error: { message: 'credit <i>low' } } }), '400: credit <i>low'],
+    ['no internet', () => 'drop', "couldn't be reached"], ['a cut-off answer', () => reply({}, 'max_tokens'), 'complete answer'], ['a refusal', () => reply({}, 'refusal'), 'complete answer'], ['an answer that is not JSON', () => ({ body: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'hi' }] } }), 'could not be read'], ['an empty answer', () => ({ raw: '' }), 'complete answer'], ['nonsense in the lists', () => reply({ findings: [null, 5, {}], changes: [null, { setting: 'markZ', value: '-99', why: '' }] }), 'Looks fine']]) {
+    answer = a; await w.page.click('#tl-ask'); await done(re); check('Claude: ' + name + ' is told, and the check stays', /Every cut of the program is in a tile/.test(await out()) && !(await w.page.$('#tl-use')) && await w.page.isEnabled('#tl-ask'));
+  }
+  answer = () => Object.assign(reply({ summary: 'Too late.' }), { wait: 700 });
+  await w.page.click('#tl-ask'); await done('looking at'); await type(w.page, '#tl-length', '240'); await w.page.waitForTimeout(1100);
+  check('Claude: an answer about other settings is not shown', (await out()) === '', await out());
+  await w.page.click('#tl-key-box summary'); await w.page.click('#tl-key-forget'); check('Claude: the key can be forgotten', await w.page.evaluate(() => localStorage.length) === 0 && !(await w.page.isVisible('#tl-key-forget')));
+  await type(w.page, '#tl-length', '230'); await w.page.check('#tl-align-marks'); await type(w.page, '#tl-mark-a', '-420'); await type(w.page, '#tl-mark-b', '420'); await type(w.page, '#tl-mark-z', '-0.5');
+  await w.page.click('#tl-create'); await w.page.waitForFunction(() => !document.getElementById('tl-run').hidden);
+  await w.page.close(); w = await open(browser, s); await w.page.click('#tl-load-next'); await w.page.waitForFunction(() => /Tile 2 of 3 is loaded/.test(document.getElementById('tl-steps-title').textContent));
+  check('whole parts: the steps name the move of this tile', /200 mm towards Y minus/.test(await text(w.page, '#tl-steps')), await text(w.page, '#tl-steps')); await w.page.waitForTimeout(250); await shot(w.page, '14-whole-run');
+  s.mpos = [-600, -400, -20]; await w.page.click('#tl-take-a'); await w.page.waitForFunction(() => document.getElementById('tl-spot-a').className.includes('done'));
+  s.mpos = [240 - 0, -400, -20]; await w.page.click('#tl-take-b'); await w.page.waitForFunction(() => !document.getElementById('tl-lineup').disabled);
+  await w.page.click('#tl-lineup'); for (let i = 0; i < 60 && !s.commands.length && !(await visible(w.page, '#tl-run-bad')); i++) await w.page.waitForTimeout(100); await w.page.waitForTimeout(900);
+  check('whole parts: a tile read back and written again is planned the same', s.settings.session.tiles[1].turned === 0 && s.commands.length === 1 && w.errors.length === 0, JSON.stringify([s.commands, s.settings.session.tiles[1], await text(w.page, '#tl-run-bad'), w.errors]));
+  await w.page.close(); s.stop();
+  for (const size of [{ width: 390, height: 844 }, { width: 320, height: 640 }, { width: 800, height: 480 }, { width: 1920, height: 1080 }]) {
+    s = await new Sender({ files: { 'discs.nc': DISCS }, whole: true, settings: {}, fw: { 131: '260' } }).listen(); s.loadStored('discs.nc'); w = await open(browser, s, size);
+    await type(w.page, '#tl-length', '230'); await w.page.click('#tl-key-box summary'); await w.page.click('#tl-check'); await w.page.waitForFunction(() => /Every cut/.test(document.getElementById('tl-check-out').textContent)); await w.page.$eval('#tl-check-card', (e) => e.scrollIntoView());
+    check('check card fits at ' + size.width + ' x ' + size.height, await noSideScroll(w.page) && await w.page.evaluate(() => { const c = document.getElementById('tl-check-card').getBoundingClientRect(); return [...document.querySelectorAll('#tl-check-card *')].every((e) => e.getBoundingClientRect().right <= c.right + 1); }) && w.errors.length === 0); await shot(w.page, '15-check-' + size.width);
+    await w.page.close(); s.stop();
+  }
   // inches
   s = await new Sender({ files: { 'a.nc': LINE('G21 G90') }, units: 'imperial' }).listen(); s.loadStored('a.nc'); w = await open(browser, s);
   check('inches: fields, hints and numbers', (await w.page.inputValue('#tl-length')) === '48' && /Y travel is 49.21 in/.test(await text(w.page, '#tl-length-hint')) && (await text(w.page, '#tl-stat-step')) === '48 in' && (await text(w.page, '#tl-setup .tl-unit')) === 'in', await w.page.inputValue('#tl-length') + await text(w.page, '#tl-length-hint'));

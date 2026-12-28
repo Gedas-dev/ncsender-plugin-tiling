@@ -1,10 +1,12 @@
 ## What's Changed
 
 ### New Features
-- **Work zero**: choose where X0 Y0 is: any corner, the middle of any side, or the centre of the area each tile cuts. A program made with its zero at the back or in the middle can now be tiled from the corner you use.
+- **Keep parts whole**: a part that does not fit in a tile now moves to the next tile, with the holes and pockets inside it. Only a part longer than a tile is split. Switch it off to split at the tile edges as before.
+- **Check the tiles**: the finished tiles are read again and compared with the program. This also happens every time you create tiles, and nothing is saved when a fault is found.
+- **Check with Claude**: Claude looks at the plan and can propose better settings. It needs your own Claude API key, and nothing changes until you accept it.
 
 ### Improvements
-- **Picture**: X0 Y0 is shown as a pink cross.
-- **Reach**: the window tells how far a tile goes from X0 Y0, before you create the tiles.
+- **Moving the board**: the window tells the distance for each tile, in whole millimetres or sixteenths of an inch when parts are kept whole.
+- **Picture**: each part is drawn in the colour of the tile that cuts it.
 
-![The Tiling window in version 0.4.0](https://raw.githubusercontent.com/Gedas-dev/ncsender-plugin-tiling/v0.4.0/docs/window.gif)
+![The Tiling window in version 0.5.0](https://raw.githubusercontent.com/Gedas-dev/ncsender-plugin-tiling/v0.5.0/docs/window.gif)

@@ -7,6 +7,7 @@ const vm = require('vm');
 const assert = require('assert');
 const { run } = require('./sim.cjs');
 const { checkTiling } = require('./check.cjs');
+const { checkWhole } = require('./whole.cjs');
 const P = require('./programs.cjs');
 
 const ROOT = path.join(__dirname, '..');
@@ -16,6 +17,9 @@ assert(core, 'config.html has a TL-CORE block');
 const sandbox = {};
 vm.runInNewContext(core[0] + '\nthis.TL = TL;', sandbox);
 const TL = sandbox.TL;
+// The tests from before 0.5 are about tiles that are split at their edges. Whole parts have tests of their own.
+const planReal = TL.plan;
+TL.plan = (an, s, o) => planReal(an, Object.assign({ wholeParts: false }, s), o);
 
 let passed = 0;
 function test(name, fn) {
@@ -527,13 +531,13 @@ test('marks and heights of another job are not used again; the rest of the setti
 
 // ---------- settings, names, machine ----------
 test('settings: empty, old and nonsense saved settings load with safe defaults', () => {
-  const d = { axis: 'y', tileLength: null, overlap: 0, safeZ: null, plungeFrom: null, plungeFeed: null, skipUnusedTools: true, marks: false, markA: null, markB: null, markZ: null, pins: false, markSize: null, bitSize: null, evenTiles: false, zero: null };
+  const d = { axis: 'y', tileLength: null, overlap: 0, safeZ: null, plungeFrom: null, plungeFeed: null, skipUnusedTools: true, marks: false, markA: null, markB: null, markZ: null, pins: false, markSize: null, bitSize: null, evenTiles: false, wholeParts: true, zero: null };
   assert.deepStrictEqual(plain(TL.normalizeSettings(undefined)), d);
   assert.deepStrictEqual(plain(TL.normalizeSettings({})), d);
   assert.deepStrictEqual(plain(TL.normalizeSettings('x')), d);
   assert.deepStrictEqual(plain(TL.normalizeSettings({ axis: 7, tileLength: 'abc', overlap: -5, safeZ: {}, marks: 'yes', skipUnusedTools: 0, session: { a: 1 } })), Object.assign({}, d, { skipUnusedTools: true }));
   assert.deepStrictEqual(plain(TL.normalizeSettings({ axis: 'x', tileLength: '750.5', overlap: 20, safeZ: 12, plungeFrom: 2, plungeFeed: 300, skipUnusedTools: false, marks: true, markA: 0, markB: '250', markZ: -0.3 })),
-    { axis: 'x', tileLength: 750.5, overlap: 20, safeZ: 12, plungeFrom: 2, plungeFeed: 300, skipUnusedTools: false, marks: true, markA: 0, markB: 250, markZ: -0.3, pins: false, markSize: null, bitSize: null, evenTiles: false, zero: null }, 'settings of 0.2 load unchanged, with everything new at its off default');
+    { axis: 'x', tileLength: 750.5, overlap: 20, safeZ: 12, plungeFrom: 2, plungeFeed: 300, skipUnusedTools: false, marks: true, markA: 0, markB: 250, markZ: -0.3, pins: false, markSize: null, bitSize: null, evenTiles: false, wholeParts: true, zero: null }, 'settings of 0.2 load unchanged, with everything new at its off default');
   assert.deepStrictEqual(plain(TL.normalizeSettings({ pins: 1, markSize: 'x', bitSize: [], evenTiles: 'on' })), d);
   assert.deepStrictEqual(plain(TL.normalizeSettings({ pins: true, markSize: 8, bitSize: '6.35', evenTiles: true })), Object.assign({}, d, { pins: true, markSize: 8, bitSize: 6.35, evenTiles: true }));
 });
@@ -779,6 +783,67 @@ test('work zero: off unless chosen, nonsense is ignored, and it belongs to one p
   assert.strictEqual(TL.forProgram(TL.normalizeSettings({ zero: 'bl' }), { path: 'a.nc' }, { path: 'b.nc' }).zero, null, 'another program starts with its own zero');
 });
 
+// ---------- whole parts ----------
+test('whole parts: a disc that does not fit moves to the next tile, with everything inside it, and none is cut in two', () => {
+  const r = checkWhole(TL, P.discs(), { axis: 'y', tileLength: 230 });
+  assert.deepStrictEqual([r.pl.whole, r.pl.parts, r.pl.splitParts], [true, 108, 0], 'the hole goes with its disc');
+  assert.strictEqual(r.pl.tiles.reduce((n, t) => n + t.parts, 0), 108);
+  assert.deepStrictEqual(plain(r.pl.tiles.map((t) => [t.parts, t.late])), [[48, 0], [48, 12], [12, 12]]);
+  const plainPlan = TL.plan(r.an, { axis: 'y', tileLength: 230 });
+  assert(r.an.runs.some((x) => x.min[1] < plainPlan.tiles[1].lo - 1 && x.max[1] > plainPlan.tiles[1].lo + 1), 'without it discs are cut in two');
+  checkWhole(TL, P.discs(), { axis: 'x', tileLength: 300, overlap: 15, zero: 'bc' });
+});
+
+test('whole parts: all kinds of programs, marks, pins, a turned board, inches and a laser', () => {
+  const m = { axis: 'y', tileLength: 800, marks: true, markA: -20, markB: 320, markZ: -0.5 };
+  checkWhole(TL, P.sign(), m); checkWhole(TL, P.showpiece(), Object.assign({}, m, { overlap: 20, zero: 'br' }));
+  checkWhole(TL, P.showpiece(), { axis: 'y', tileLength: 700, pins: true, markA: -20, markB: 320, markZ: -20, markSize: 8, bitSize: 6 });
+  checkWhole(TL, P.twoTools(), { axis: 'y', tileLength: 800 }); checkWhole(TL, P.drilling(), { axis: 'y', tileLength: 500, overlap: 20 });
+  checkWhole(TL, P.incremental(), { axis: 'y', tileLength: 800 }, { planOpts: { grid: 25.4 / 16 } });
+  checkWhole(TL, P.laser(), { axis: 'y', tileLength: 800 }, { planOpts: { laser: true } });
+  const an = TL.analyze(P.showpiece()), pl = TL.plan(an, Object.assign({ wholeParts: true }, m)), t0 = run(TL.generate(P.showpiece(), an, pl, 1).gcode), t1 = run(TL.generate(P.showpiece(), an, pl, 1, 0.02).gcode), A = pl.tiles[1].arrive[0];
+  assert.strictEqual(t0.points.length > 100, true);
+  const end = (T) => [T.final.pos[0] - A[0], T.final.pos[1] - A[1]], e0 = end(t0), e1 = end(t1);
+  near(Math.round((Math.cos(0.02) * e0[0] - Math.sin(0.02) * e0[1] - e1[0]) * 1000) / 1000, 0); near(Math.round((Math.sin(0.02) * e0[0] + Math.cos(0.02) * e0[1] - e1[1]) * 1000) / 1000, 0);
+  for (let seed = 1; seed <= 8; seed++) checkWhole(TL, P.random(seed, seed % 2 ? 'y' : 'x').text, { axis: seed % 2 ? 'y' : 'x', tileLength: 160 + 40 * seed, overlap: (seed % 3) * 8 });
+});
+
+test('whole parts: what touches is one part, bit included, and the order in a place is kept', () => {
+  const sq = (x, y, w, h, z) => 'G0 X' + x + ' Y' + y + '\nG1 Z' + z + ' F300\nG1 X' + (x + w) + ' F1000\nG1 Y' + (y + h) + '\nG1 X' + x + '\nG1 Y' + y + '\nG0 Z5\n';
+  const two = 'G21 G90\nG0 Z5\n' + sq(0, 0, 50, 50, -2) + sq(55, 0, 50, 50, -2) + 'M30\n', an = TL.analyze(two);
+  const parts = (d) => TL.findParts(an, 0, 60, { other: d, tools: {} }).parts.length;
+  assert.deepStrictEqual([parts(3), parts(4.9), parts(6)], [2, 2, 1], 'cuts 5 mm apart touch with a 6 mm bit');
+  assert.strictEqual(TL.findParts(an, 0, 60, { other: 6, tools: {} }).parts[0].split, true, 'together too long for a tile: split');
+  // a shallow pocket that would move to tile 2 is under a long deep cut: it must not be cut after it
+  const under = 'G21 G90\nG0 Z5\n' + sq(80, 0, 40, 10, -1) + 'G0 X0 Y5\nG1 Z-5 F300\nG1 X300 F1000\nG0 Z5\nM30\n', r = checkWhole(TL, under, { axis: 'x', tileLength: 100, bitSize: 3 });
+  assert.strictEqual(r.pl.splitParts, 1);
+});
+
+test('whole parts: on unless switched off, tiles never longer than asked, and older tiles are planned as they were', () => {
+  assert.strictEqual(TL.normalizeSettings({}).wholeParts, true); assert.strictEqual(TL.normalizeSettings({ wholeParts: false }).wholeParts, false);
+  const an = TL.analyze(P.discs());
+  for (let L = 60; L < 460; L += 23.7) for (const overlap of [0, 12]) { const pl = planReal(an, { axis: 'y', tileLength: L, overlap }); if (pl.ok) { pl.tiles.forEach((t) => assert(t.hi - t.lo <= L + 1e-6)); if (pl.whole) pl.tiles.slice(1).forEach((t) => near(t.shift, Math.round(t.shift), 'whole millimetres')); } }
+  const one = planReal(an, { axis: 'y', tileLength: 500 }); assert.deepStrictEqual([one.n, one.whole], [1, false]);
+});
+
+test('check: finds a tile with a cut left out, too deep, too low, outside the tile, or with the spindle on', () => {
+  const text = P.discs(), an = TL.analyze(text), pl = TL.plan(an, { axis: 'y', tileLength: 230, wholeParts: true }), codes = pl.tiles.map((t, k) => TL.generate(text, an, pl, k).gcode);
+  assert.strictEqual(TL.audit(text, an, pl, codes).ok, true);
+  const bad = (fn, re) => { const c = codes.slice(); c[1] = fn(c[1]); const a = TL.audit(text, an, pl, c); assert.strictEqual(a.ok, false); assert(a.checks.some((x) => !x.ok && re.test(x.text)), JSON.stringify(a.checks)); };
+  bad((g) => g.replace(/^G2 .*\n/m, ''), /less than the program/); bad((g) => g.replace('Z-6', 'Z-9'), /Tile 2 would cut deeper/);
+  bad((g) => g.replace('M5', 'G0 X900\nG0 Z1\nG0 X0\nG0 Z15\nM5'), /travel too low/); bad((g) => g.replace('M5', 'G0 Y900\nM5'), /outside the tile/); bad((g) => g.replace('M5\n', ''), /spindle or laser on/);
+});
+
+test('Claude: only settings of the window are taken, never lower, faster, too long or nonsense', () => {
+  const an = TL.analyze(P.sign()), s = { axis: 'y', tileLength: 800 }, o = { travel: [855, 1250] };
+  const go = (setting, value) => TL.takeChanges(an, s, o, [{ setting, value, why: 'x' }]);
+  [['tileLength', '1300'], ['tileLength', 'abc'], ['tileLength', '5'], ['safeZ', '14'], ['plungeFrom', '4'], ['plungeFeed', '900'], ['plungeFeed', '0'], ['axis', 'z'], ['zero', 'constructor'], ['wholeParts', 'maybe'], ['overlap', '-1'], ['overlap', '600'],
+    ['markZ', '-50'], ['skip', '1'], ['__proto__', '1'], ['tileLength', '1e3'], ['session', '{}']].forEach(([k, v]) => { const r = go(k, v); assert.deepStrictEqual([r.taken.length, r.refused.length], [0, 1], k + ' ' + v); assert.deepStrictEqual(plain(r.settings), plain(TL.normalizeSettings(s))); });
+  [['tileLength', '1000', 1000], ['safeZ', '20', 20], ['plungeFrom', '6', 6], ['plungeFeed', '150', 150], ['zero', 'bc', 'bc'], ['wholeParts', 'false', false], ['overlap', '10', 10]].forEach(([k, v, w]) => { const r = go(k, v); assert.strictEqual(r.settings[k], w); assert.strictEqual(r.taken.length, 1); });
+  [null, 'x', {}, [null, 5, {}, { setting: 3 }]].forEach((c) => assert.strictEqual(TL.takeChanges(an, s, o, c).taken.length, 0));
+  assert.strictEqual(go('tileLength', '800').taken.length, 0, 'no change is no change');
+});
+
 // ---------- the plugin files ----------
 test('files: one version everywhere, and the manifest matches the code', () => {
   const MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugin', 'manifest.json'), 'utf8'));
@@ -820,6 +885,9 @@ test('files: the window only talks to ncSender, and sends one kind of machine co
   const ui = HTML.replace(/\/\* TL-CORE-START[\s\S]*?\/\* TL-CORE-END \*\//, '');
   const fetched = [...ui.matchAll(/(?:getJson|send)\((?:'(?:GET|POST|PUT)', )?'(\/api\/[^'?]+)/g)].map((m) => m[1]);
   fetched.forEach((u) => assert(/^\/api\/(server-state|settings$|tools$|firmware|plugins\/|gcode-files\/(file|file\/save|load)|send-command)/.test(u), u));
+  const outside = [...new Set([...HTML.matchAll(/https?:\/\/[^'"\s)<]+/g)].map((m) => m[0]))];
+  assert.deepStrictEqual(outside.filter((u) => u !== 'http://localhost:'), ['https://api.anthropic.com/v1/messages'], 'the only other address is Claude');
+  assert.strictEqual((ui.match(/x-api-key/g) || []).length, 1); assert(!/tl-key|KEY_NAME|readKey/.test(/function settingsToSave[\s\S]*?\n  }/.exec(ui)[0]), 'the key is not saved in ncSender');
   const commands = [...ui.matchAll(/command: ([^,]+),/g)].map((m) => m[1]);
   assert.strictEqual(commands.length, 1, 'one place sends a command');
   const callers = [...ui.matchAll(/(?<!function )\bcommand\(([^)]*)/g)].map((m) => m[1]);

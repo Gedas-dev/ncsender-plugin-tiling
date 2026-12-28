@@ -32,7 +32,7 @@ class Sender {
     this.files = Object.assign({}, o.files);          // path -> text
     this.job = null;                                   // { filename, status, isTemporary, sourceFile }
     this.current = '';
-    this.settings = o.settings === undefined ? {} : o.settings;
+    this.settings = o.settings === undefined ? { wholeParts: false } : o.whole || !o.settings || typeof o.settings !== 'object' ? o.settings : Object.assign({ wholeParts: false }, o.settings);   // most checks are about tiles split at their edges
     this.fw = Object.assign({ 22: '11', 23: '0', 32: '0', 130: '855', 131: '1250', 132: '120' }, o.fw);
     this.status = 'Idle';
     this.mpos = [-600, -900, -20];

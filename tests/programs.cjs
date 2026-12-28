@@ -212,4 +212,16 @@ function drilling(o) {
   return L.join('\n') + '\n';
 }
 
-module.exports = { drilling, showpiece, sign, noRapids, twoTools, laser, incremental, random, rng };
+// Six double columns of nine 40 mm discs, zero in the middle of the back: two passes and a hole in the middle of each.
+function discs() {
+  let g = 'G21 G90 G17\nG0 Z15\nM3 S18000\n';
+  for (let c = 0; c < 6; c++) for (let i = 0; i < 9; i++) for (let j = 0; j < 2; j++) {
+    const x = c * 140 - 375 + j * 50, y = -i * 50 - 25;
+    g += 'G0 X' + x + ' Y' + y + '\nG0 Z5\nG1 Z-6 F300\nG0 Z5\n';
+    for (const z of [-3, -6]) g += 'G0 X' + (x + 20) + ' Y' + y + '\nG1 Z' + z + ' F300\nG2 X' + (x + 20) + ' Y' + y + ' I-20 J0 F1500\nG0 Z5\n';
+    g += 'G0 Z15\n';
+  }
+  return g + 'M5\nM30\n';
+}
+
+module.exports = { discs, drilling, showpiece, sign, noRapids, twoTools, laser, incremental, random, rng };

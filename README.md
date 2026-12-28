@@ -2,13 +2,16 @@
 
 ### Tiling for ncSender
 
-**Version 0.4.0** · [Download the latest release](https://github.com/Gedas-dev/ncsender-plugin-tiling/releases/latest)
+**Version 0.5.0** · [Download the latest release](https://github.com/Gedas-dev/ncsender-plugin-tiling/releases/latest)
 
 An [ncSender](https://github.com/siganberg/ncSender) plugin for cutting a program that is **longer than the machine bed**. It splits the loaded program into tiles along X or Y. You cut the first tile, move the material by the tile step, cut the next one, and so on.
 
-![The Tiling window, one feature after the other: the tile length is set to 800 mm with a 20 mm overlap, the picture is zoomed, tiles of the same length, dowel pins and two marks are shown, and the heights read from the program. Create 3 tiles saves them and loads tile 1. X0 Y0 is put on another corner. Then tile 2 is loaded, the steps say to move the board 780 mm, the positions of marks A and B are taken, and Line up tile 2 moves and turns the tile to match the board. Last, another tile is loaded, the tiles are changed, and the job is split along X.](docs/window.gif)
+![The Tiling window, one feature after the other: the tile length is set to 800 mm with a 20 mm overlap, the picture is zoomed, parts are kept whole, the tiles are checked, tiles of the same length, dowel pins and two marks are shown, and the heights read from the program. Create 3 tiles saves them and loads tile 1. X0 Y0 is put on another corner. Then tile 2 is loaded, the steps say to move the board 780 mm, the positions of marks A and B are taken, and Line up tile 2 moves and turns the tile to match the board. Last, another tile is loaded, the tiles are changed, and the job is split along X.](docs/window.gif)
 
-- **Splits on the tile edge:** every cut that crosses an edge stops exactly on it in one tile and starts exactly there in the next. Arcs stay arcs with the same centre.
+- **Keeps parts whole:** a part that does not fit in a tile moves to the next tile, with the holes and pockets inside it. Only a part that is longer than a tile is split.
+- **Checks its own work:** the finished tiles are read again and compared with the program before they are saved.
+- **Check with Claude:** if you want, Claude looks at the plan and proposes better settings, with your own API key.
+- **Splits on the tile edge:** when a part has to be split, every cut that crosses an edge stops exactly on it in one tile and starts exactly there in the next. Arcs stay arcs with the same centre.
 - **Lifts and comes back safely:** at an edge the tool lifts to the safe height. On the way back it travels at the safe height, comes down fast to the "Rapid down to" height, and feeds down from there at the plunge feed.
 - **Heights read from the program:** the safe height is the highest height the program itself travels at, and "Rapid down to" is never below a height the program starts to feed down from. The window shows the heights it will use, and you can change them.
 - **Tools a tile does not use are left out:** with several tools, a tile has no tool change, tool length, spindle start, coolant or dwell for a tool that cuts nothing in it. Coolant that the program switched on earlier is switched on again before the first cut that needs it.
@@ -17,7 +20,7 @@ An [ncSender](https://github.com/siganberg/ncSender) plugin for cutting a progra
 - **The tile follows the board:** with two marks the next tile is moved **and turned** to match how the board really lies, so it does not have to be perfectly square.
 - **Work zero where you want it:** put X0 Y0 on any corner, on the middle of any side or in the centre of the area each tile cuts, whatever zero the program was made with.
 - **Drilling cycles:** G81, G82, G83, G73, G85 and G89 are written out as moves. A hole in the overlap is drilled by one tile only.
-- **Tiles of the same length,** if you want them, instead of a short last one.
+- **Tiles of the same length,** if you want them, instead of a short last one (with **Keep parts whole** off).
 - **A picture you can zoom:** the job from above with the tiles, the marks or holes and the travel of your machine. Scroll or pinch to zoom, drag to move.
 - **mm or inches,** whichever you use in ncSender.
 - **Tile files are saved:** the tiles are stored under Files in a folder `Tiles/<program name>`, so they are still there after a restart.
@@ -36,10 +39,33 @@ An [ncSender](https://github.com/siganberg/ncSender) plugin for cutting a progra
 2. In the Tiling window choose the axis to split along and the **tile length**: how far your machine can cut along that axis in one go. For a new program the window picks the axis that is longer than your travel. The picture shows the job from above, X to the right and Y up, the same way round as ncSender's own view.
 3. Under **Work zero** choose where X0 Y0 is, if the program's own zero does not suit you. This is needed when the program has its zero at the back or in the middle: its first tile would otherwise start a long way off the machine. See below.
 4. Press **Create tiles**. The tiles are saved and tile 1 is loaded. Close the window and start the job.
-5. When tile 1 has finished, move the material by the step shown in the window, **towards the minus end of the axis**, keep it square, and clamp it.
+5. When tile 1 has finished, move the material by the distance shown in the window, **towards the minus end of the axis**, keep it square, and clamp it.
 6. Open Tiling again and press **Load tile 2**. Line up as described below, close the window and start the job. Repeat for each tile.
 
 ![Tile 2 is loaded: the steps say to move the material 780 mm, marks A and B are taken, the board is turned 0.8 degrees, and Line up tile 2 is ready](docs/tiles.png)
+
+#### Parts that do not fit
+
+**Keep parts whole** is on unless you switch it off. Tiling finds the parts of the program and gives each one to a tile that can hold all of it.
+
+- Cuts that touch, bit included, are one part. Enter the **bit diameter** when it is not in ncSender's tool library. Holes and pockets inside an outline go with the outline.
+- The next tile starts where the first part that did not fit starts. The board therefore moves by a different distance for each tile. The window and the steps say how far, in whole millimetres (or sixteenths of an inch).
+- A part that is longer than a tile, together with everything that touches it, is split at the tile edge as before.
+- In every place the cuts stay in the order of the program.
+- The picture shows each part in the colour of its tile. Split parts are in the colour of the text.
+- A very dense program, such as a 3D relief, can have too many cuts close together to find its parts. The window says so and splits it at the tile edges.
+
+#### Checking the tiles
+
+**Check the tiles** makes the tiles, reads them again and compares them with the program: no cut is missing, nothing is deeper, nothing goes outside the tile, no travel is lower, the spindle ends as in the program, and the tiles fit your travel. The comparison is also made every time you create tiles, and nothing is saved when it finds a fault. It works without the internet.
+
+**Check with Claude** makes the same check and then asks Claude to look at the plan. Claude tells what it finds and can propose other settings.
+
+- You need your own API key from platform.claude.com. Each check is charged to that account.
+- The key is kept in the browser you use, not in ncSender, and is sent to Anthropic only. Anyone who uses the same browser can use it; **Forget key** removes it.
+- Sent are the sizes, your settings, the tile list, the results of the check and a few lines of G-code without comments. The whole program and its name are not sent.
+- Nothing changes until you press **Use these settings**, and **Undo** goes back. Claude can only propose settings of this window: never G-code, never a machine command, never a safe height lower or a plunge faster than the program's own.
+- Claude can be wrong. Look at every tile in the visualizer before you cut it.
 
 #### Where X0 Y0 is
 
@@ -93,10 +119,10 @@ A router job is refused while the controller is in laser mode ($32 = 1), because
 
 #### How it works
 
-- A tile is the part of the program between two lines across the material, one tile length apart. Tile 2 and later are written moved back by the step, so every tile is cut in the same place on the machine.
+- A tile is the part of the program between two lines across the material, one tile length apart, or the parts that lie wholly between them. Tile 2 and later are written moved back by the distance the board has moved, so every tile is cut in the same place on the machine.
 - Lines of the program that are not moves (spindle, coolant, comments, machine moves with G53, the end of the program) are kept in every tile, in order.
 - A rapid is kept when it is wholly inside the tile and the tool is already there; otherwise the tool goes straight to the next cut at the safe height.
-- With an **overlap**, each tile cuts that far into the next one, so the strip between two tiles is cut twice. Holes of drilling cycles are drilled once.
+- With an **overlap**, each tile cuts that far into the next one, so the strip between two tiles is cut twice. Whole parts are cut once. Holes of drilling cycles are drilled once.
 - In laser mode ($32 = 1) no dwells, marks or holes are added. Lifts are added only when the program itself lifts between its cuts, and they are rapids, never a feed with the beam on.
 
 #### Tests

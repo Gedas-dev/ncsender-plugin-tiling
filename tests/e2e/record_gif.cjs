@@ -9,7 +9,7 @@ const P = require('../programs.cjs');
 const docs = (f) => path.join(__dirname, '..', '..', 'docs', f);
 
 (async () => {
-  const s = await new Sender({ files: { 'long sign.nc': P.showpiece() }, tools: [{ toolId: 1, toolNumber: null, diameter: 6 }] }).listen();
+  const s = await new Sender({ files: { 'long sign.nc': P.showpiece() }, tools: [{ toolId: 1, toolNumber: null, diameter: 6 }], whole: true, settings: {} }).listen();
   s.loadStored('long sign.nc');
   const browser = await chromium.launch().catch(() => chromium.launch({ channel: 'chrome' }));
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
@@ -30,6 +30,10 @@ const docs = (f) => path.join(__dirname, '..', '..', 'docs', f);
   for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -160); await k.watch(0.15); } await k.hold(1.2);
   await k.click('#tl-fit', 0.3); await k.hold(0.6);
   await k.caption('X0 Y0 on any corner, side or the centre'); await k.click('[data-zero=br]', 0.3); await k.hold(1.2); await k.click('[data-zero=bc]', 0.3); await k.hold(1.0); await k.click('[data-zero=fl]', 0.3); await k.hold(1.0);
+  await k.caption('A part that does not fit moves to the next tile'); await k.pointAt('#tl-whole'); await k.hold(2.4);
+  await k.caption('The tiles are checked against the program'); await k.click('#tl-check', 1.0); await page.waitForFunction(() => /Every cut/.test(document.getElementById('tl-check-out').textContent)); await k.hold(2.4);
+  await k.caption('Claude can look at the plan too, with your own key'); await k.pointAt('#tl-ask'); await k.hold(1.8);
+  await k.caption('Or split at the tile edges'); await k.click('#tl-whole', 0.4); await k.hold(1.0);
   await k.caption('Tiles of the same length, if you want them'); await k.click('#tl-even', 0.4); await k.hold(1.4); await k.click('#tl-even', 0.2);
   await k.caption('Dowel pins: holes that sit on pins in the spoilboard'); await k.click('#tl-align-pins', 0.4); await type('#tl-mark-z', '-21'); await type('#tl-mark-size', '8'); await k.hold(1.4);
   await page.fill('#tl-mark-size', '');
