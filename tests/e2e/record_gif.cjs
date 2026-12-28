@@ -29,6 +29,7 @@ const docs = (f) => path.join(__dirname, '..', '..', 'docs', f);
   await k.pointAt('#tl-canvas'); const box = await page.locator('#tl-canvas').boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -160); await k.watch(0.15); } await k.hold(1.2);
   await k.click('#tl-fit', 0.3); await k.hold(0.6);
+  await k.caption('X0 Y0 on any corner, side or the centre'); await k.click('[data-zero=br]', 0.3); await k.hold(1.2); await k.click('[data-zero=bc]', 0.3); await k.hold(1.0); await k.click('[data-zero=fl]', 0.3); await k.hold(1.0);
   await k.caption('Tiles of the same length, if you want them'); await k.click('#tl-even', 0.4); await k.hold(1.4); await k.click('#tl-even', 0.2);
   await k.caption('Dowel pins: holes that sit on pins in the spoilboard'); await k.click('#tl-align-pins', 0.4); await type('#tl-mark-z', '-21'); await type('#tl-mark-size', '8'); await k.hold(1.4);
   await page.fill('#tl-mark-size', '');

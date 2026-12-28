@@ -527,13 +527,13 @@ test('marks and heights of another job are not used again; the rest of the setti
 
 // ---------- settings, names, machine ----------
 test('settings: empty, old and nonsense saved settings load with safe defaults', () => {
-  const d = { axis: 'y', tileLength: null, overlap: 0, safeZ: null, plungeFrom: null, plungeFeed: null, skipUnusedTools: true, marks: false, markA: null, markB: null, markZ: null, pins: false, markSize: null, bitSize: null, evenTiles: false };
+  const d = { axis: 'y', tileLength: null, overlap: 0, safeZ: null, plungeFrom: null, plungeFeed: null, skipUnusedTools: true, marks: false, markA: null, markB: null, markZ: null, pins: false, markSize: null, bitSize: null, evenTiles: false, zero: null };
   assert.deepStrictEqual(plain(TL.normalizeSettings(undefined)), d);
   assert.deepStrictEqual(plain(TL.normalizeSettings({})), d);
   assert.deepStrictEqual(plain(TL.normalizeSettings('x')), d);
   assert.deepStrictEqual(plain(TL.normalizeSettings({ axis: 7, tileLength: 'abc', overlap: -5, safeZ: {}, marks: 'yes', skipUnusedTools: 0, session: { a: 1 } })), Object.assign({}, d, { skipUnusedTools: true }));
   assert.deepStrictEqual(plain(TL.normalizeSettings({ axis: 'x', tileLength: '750.5', overlap: 20, safeZ: 12, plungeFrom: 2, plungeFeed: 300, skipUnusedTools: false, marks: true, markA: 0, markB: '250', markZ: -0.3 })),
-    { axis: 'x', tileLength: 750.5, overlap: 20, safeZ: 12, plungeFrom: 2, plungeFeed: 300, skipUnusedTools: false, marks: true, markA: 0, markB: 250, markZ: -0.3, pins: false, markSize: null, bitSize: null, evenTiles: false }, 'settings of 0.2 load unchanged, with everything new at its off default');
+    { axis: 'x', tileLength: 750.5, overlap: 20, safeZ: 12, plungeFrom: 2, plungeFeed: 300, skipUnusedTools: false, marks: true, markA: 0, markB: 250, markZ: -0.3, pins: false, markSize: null, bitSize: null, evenTiles: false, zero: null }, 'settings of 0.2 load unchanged, with everything new at its off default');
   assert.deepStrictEqual(plain(TL.normalizeSettings({ pins: 1, markSize: 'x', bitSize: [], evenTiles: 'on' })), d);
   assert.deepStrictEqual(plain(TL.normalizeSettings({ pins: true, markSize: 8, bitSize: '6.35', evenTiles: true })), Object.assign({}, d, { pins: true, markSize: 8, bitSize: 6.35, evenTiles: true }));
 });
@@ -728,6 +728,55 @@ test('axis, tool library and units', () => {
   assert.strictEqual(TL.len(25.4), '25.4 mm');
   try { TL.setInches(true); assert.strictEqual(TL.len(25.4), '1 in'); assert(/at least 0.3937 in/.test(TL.plan(an, { tileLength: 5 }).errors[0])); } finally { TL.setInches(false); }
   assert.notStrictEqual(TL.hash('a'), TL.hash('b')); assert.strictEqual(TL.hash('abc'), TL.hash('abc'));
+});
+
+// ---------- where X0 Y0 is ----------
+const ALL = ['fl', 'fc', 'fr', 'ml', 'mc', 'mr', 'bl', 'bc', 'br'];
+test('work zero: every side, corner and the centre of the area a tile cuts, along X and Y', () => {
+  const an = TL.analyze(P.sign());                                // 300 x 2000 from 0,0
+  const at = (zero, o) => plain(TL.plan(an, Object.assign({ axis: 'y', tileLength: 800, zero }, o)).zero);
+  assert.deepStrictEqual(ALL.map((z) => at(z)), [[0, 0], [150, 0], [300, 0], [0, 400], [150, 400], [300, 400], [0, 800], [150, 800], [300, 800]]);
+  assert.deepStrictEqual(ALL.map((z) => at(z, { axis: 'x', tileLength: 100 })), [[0, 0], [50, 0], [100, 0], [0, 1000], [50, 1000], [100, 1000], [0, 2000], [50, 2000], [100, 2000]]);
+  assert.deepStrictEqual(at('bc', { evenTiles: true }), [150, 667], 'the length the tiles really have');
+  for (const axis of ['x', 'y']) for (const zero of axis === 'x' ? ['mr'] : ['fc', 'br']) checkTiling(TL, P.sign(), { axis, tileLength: axis === 'x' ? 170 : 800, overlap: 20, zero });
+});
+
+test('work zero: a program with zero in the middle of the back is brought back onto the machine', () => {
+  const moved = TL.generate(P.sign(), TL.analyze(P.sign()), TL.plan(TL.analyze(P.sign()), { axis: 'y', tileLength: 2000, zero: 'bc' }), 0).gcode;
+  const an = TL.analyze(moved);
+  assert.deepStrictEqual([plain(an.cutMin), plain(an.cutMax)], [[-150, -2000], [150, 0]], 'the test program is like that');
+  let r = tiles(moved, { axis: 'y', tileLength: 800 });
+  near(r.out[0].stats.min[1], -2000, 'its own zero is far behind tile 1');
+  r = tiles(moved, { axis: 'y', tileLength: 800, zero: 'fl' });
+  r.out.forEach((o) => assert(o.stats.min[0] >= -0.001 && o.stats.min[1] >= -0.001 && o.stats.max[0] <= 300.001 && o.stats.max[1] <= 800.001, JSON.stringify(o.stats)));
+  ['fl', 'mc'].forEach((zero) => checkTiling(TL, moved, { axis: 'y', tileLength: 800, zero }));
+});
+
+test('work zero: with marks, pins, a turned board, inches, incremental moves, drilling cycles and a laser', () => {
+  const marks = { axis: 'y', tileLength: 800, overlap: 20, marks: true, markA: 10, markB: 290, markZ: -0.5 };
+  for (const zero of ['br']) {
+    checkTiling(TL, P.sign(), Object.assign({ zero }, marks));
+    checkTiling(TL, P.sign(), Object.assign({ zero }, marks), { turn: 0.02 });
+    checkTiling(TL, P.incremental(), { axis: 'y', tileLength: 800, zero });
+    checkTiling(TL, P.drilling(), { axis: 'y', tileLength: 800, overlap: 20, zero });
+    checkTiling(TL, P.laser(), { axis: 'y', tileLength: 800, zero }, { planOpts: { laser: true } });
+    checkTiling(TL, P.sign(), { axis: 'y', tileLength: 800, overlap: 20, pins: true, markA: -10, markB: 310, markZ: -12, markSize: 8, bitSize: 6, zero });
+  }
+  const an = TL.analyze(P.sign()), own = TL.plan(an, marks), pl = TL.plan(an, Object.assign({ zero: 'br' }, marks));
+  pl.tiles.forEach((t, k) => t.arrive.forEach((m, j) => { near(m[0], own.tiles[k].arrive[j][0] - 300); near(m[1], own.tiles[k].arrive[j][1] - 800); }));
+  assert.deepStrictEqual(plain(pl.tiles.map((t) => t.marks)), plain(own.tiles.map((t) => t.marks)), 'the marks are on the same place of the board');
+});
+
+test('work zero: off unless chosen, nonsense is ignored, and it belongs to one program', () => {
+  const an = TL.analyze(P.sign()), old = { axis: 'y', tileLength: 800 };
+  for (const zero of [undefined, null, '', 'xx', 5, {}, 'constructor', 'toString']) {
+    const s = Object.assign({}, old, { zero }), pl = TL.plan(an, s);
+    assert.strictEqual(TL.normalizeSettings(s).zero, null);
+    assert.deepStrictEqual(plain(pl.zero), [0, 0]);
+    assert.strictEqual(TL.generate(P.sign(), an, pl, 1).gcode, TL.generate(P.sign(), an, TL.plan(an, old), 1).gcode);
+  }
+  assert.strictEqual(TL.forProgram(TL.normalizeSettings({ zero: 'bl' }), { path: 'a.nc' }, { path: 'a.nc' }).zero, 'bl');
+  assert.strictEqual(TL.forProgram(TL.normalizeSettings({ zero: 'bl' }), { path: 'a.nc' }, { path: 'b.nc' }).zero, null, 'another program starts with its own zero');
 });
 
 // ---------- the plugin files ----------

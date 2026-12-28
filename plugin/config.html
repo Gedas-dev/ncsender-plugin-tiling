@@ -43,6 +43,16 @@
   #tl-root .tl-seg button { border: 0; border-radius: 0; padding: 10px 24px; font: inherit; font-size: .92rem; line-height: 1.55; background: var(--tl-bg); color: var(--color-text-primary, #333); cursor: pointer; opacity: 1; }
   #tl-root .tl-seg button + button { border-left: 1px solid var(--tl-line); }
   #tl-root .tl-seg button.on { background: var(--tl-accent); color: #fff; font-weight: 600; }
+  #tl-root .tl-zero { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+  #tl-root .tl-zero-grid { flex: none; display: grid; grid-template-columns: repeat(3, 44px); border: 1px solid var(--tl-line); border-radius: 8px; overflow: hidden; background: var(--tl-bg); }
+  #tl-root .tl-zero-grid button { height: 44px; padding: 0; border: 0; border-radius: 0; display: grid; place-items: center; background: transparent; cursor: pointer; opacity: 1; }
+  #tl-root .tl-zero-grid button::before { content: ''; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--tl-soft); }
+  #tl-root .tl-zero-grid button:hover::before { border-color: var(--tl-accent); }
+  #tl-root .tl-zero-grid button.on { background: color-mix(in srgb, var(--tl-accent) 22%, transparent); }
+  #tl-root .tl-zero-grid button.on::before { width: 18px; height: 18px; border-color: var(--tl-accent); background: var(--tl-accent); }
+  #tl-root .tl-zero-grid button:disabled { cursor: not-allowed; }
+  #tl-root .tl-zero-grid button:focus-visible { outline-offset: -3px; }
+  #tl-root .tl-zero-text { flex: 1 1 0; }
   #tl-root .tl-check { display: flex; align-items: flex-start; gap: 10px; margin: 10px 0; cursor: pointer; }
   #tl-root .tl-check input { margin: 3px 0 0; flex: none; width: 16px; height: 16px; accent-color: var(--tl-accent); }
   #tl-root .tl-way { padding: 10px 12px; margin: 8px 0; border: 1px solid var(--tl-line); border-radius: 8px; background: var(--tl-bg); }
@@ -144,6 +154,7 @@
         <div class="tl-pic">
           <div class="tl-bar">
             <span id="tl-key-travel"><span class="tl-key" style="height:0;border-top:2px dashed #6aa9ff;border-radius:0"></span>Machine travel</span>
+            <span><span class="tl-key" style="border:2.5px solid #ff4fa3;border-radius:50%"></span>X0 Y0</span>
             <span id="tl-key-marks"><span class="tl-key" style="background:#e53935;border-radius:50%"></span><span id="tl-key-marks-text">Mark</span></span>
             <span>Scroll to zoom, drag to move</span>
             <button type="button" class="tl-btn" id="tl-fit">Fit</button>
@@ -186,6 +197,15 @@
           <div class="tl-hint">Each tile cuts this far into the next one, so both cut the strip between them. Drilling cycles are drilled only once.</div>
           <label class="tl-check"><input type="checkbox" id="tl-even"> <span>Make all tiles the same length</span></label>
           <label class="tl-check"><input type="checkbox" id="tl-skip"> <span>Leave out tool changes for tools a tile does not use</span></label>
+        </div>
+
+        <div class="tl-card">
+          <h4>Work zero (X0 Y0)</h4>
+          <div class="tl-zero">
+            <div class="tl-zero-grid" id="tl-zero-grid" role="group" aria-label="Where X0 Y0 is on the area a tile cuts"><button type="button" data-zero="bl" aria-label="Back left corner" title="Back left corner"></button><button type="button" data-zero="bc" aria-label="Middle of the back" title="Middle of the back"></button><button type="button" data-zero="br" aria-label="Back right corner" title="Back right corner"></button><button type="button" data-zero="ml" aria-label="Middle of the left side" title="Middle of the left side"></button><button type="button" data-zero="mc" aria-label="Centre" title="Centre"></button><button type="button" data-zero="mr" aria-label="Middle of the right side" title="Middle of the right side"></button><button type="button" data-zero="fl" aria-label="Front left corner" title="Front left corner"></button><button type="button" data-zero="fc" aria-label="Middle of the front" title="Middle of the front"></button><button type="button" data-zero="fr" aria-label="Front right corner" title="Front right corner"></button></div>
+            <div class="tl-zero-text"><b id="tl-zero-name"></b><div class="tl-hint" id="tl-zero-hint"></div></div>
+          </div>
+          <button type="button" class="tl-btn" id="tl-zero-own">Use the program's own zero</button>
         </div>
 
         <div class="tl-card">
@@ -772,6 +792,10 @@ var TL = (function () {
     v = typeof v === 'number' ? v : parseFloat(v);
     return isFinite(v) ? v : fallback;
   }
+  // Where X0 Y0 is on the area a tile cuts: front, middle or back, then left, centre or right. null: the program's own zero.
+  var PLACES = { fl: 'front left corner', fc: 'middle of the front', fr: 'front right corner', ml: 'middle of the left side', mc: 'centre',
+    mr: 'middle of the right side', bl: 'back left corner', bc: 'middle of the back', br: 'back right corner' };
+  function isPlace(v) { return typeof v === 'string' && PLACES.hasOwnProperty(v); }
   // Saved settings from any version, checked and filled in. null = work it out from the program.
   function normalizeSettings(saved) {
     var s = saved && typeof saved === 'object' ? saved : {};
@@ -790,7 +814,8 @@ var TL = (function () {
       pins: s.pins === true,
       markSize: numberOr(s.markSize, null),
       bitSize: numberOr(s.bitSize, null),
-      evenTiles: s.evenTiles === true
+      evenTiles: s.evenTiles === true,
+      zero: isPlace(s.zero) ? s.zero : null
     };
   }
 
@@ -802,7 +827,7 @@ var TL = (function () {
     opts = opts || {};
     var pl = { ok: false, errors: [], warnings: [], axis: s.axis === 'x' ? 0 : 1, n: 0, length: s.tileLength, overlap: s.overlap, step: 0,
       tiles: [], safeZ: null, plungeFrom: null, plungeFeed: null, marks: false, pins: false, bore: null, markZ: null, laser: !!opts.laser,
-      skipUnusedTools: s.skipUnusedTools, sections: null, rapidDown: false };
+      skipUnusedTools: s.skipUnusedTools, zeroAt: s.zero, zero: [0, 0], area: null, sections: null, rapidDown: false };
     var a = pl.axis, name = AX[a];
     if (!an.hasCut) { pl.errors.push('The program has no cutting moves.'); return pl; }
     if (!isNum(s.tileLength) || s.tileLength < 10) { pl.errors.push('Enter a tile length of at least ' + len(10) + '.'); return pl; }
@@ -816,6 +841,14 @@ var TL = (function () {
       pl.length = Math.min(s.tileLength, Math.ceil((extent + (pl.n - 1) * s.overlap) / pl.n - 1e-9));
       pl.step = pl.length - s.overlap;
     }
+
+    // The area a tile cuts, [low, high] of X and Y in the program's coordinates of tile 1. It is on the same place of
+    // the machine for every tile, so X0 Y0 on its side or corner stays where it is when the board moves.
+    pl.area = [[an.cutMin[0], an.cutMax[0]], [an.cutMin[1], an.cutMax[1]]];
+    pl.area[a] = [lo, pl.n > 1 ? lo + pl.length : hi];
+    if (s.zero) pl.zero = [{ l: 0, c: 0.5, r: 1 }[s.zero.charAt(1)], { f: 0, m: 0.5, b: 1 }[s.zero.charAt(0)]].map(function (part, i) {
+      return Math.round((pl.area[i][0] + part * (pl.area[i][1] - pl.area[i][0])) * 1e4) / 1e4;
+    });
 
     var lifts = an.safeZ !== null && isNum(an.zCutLevel);        // the program goes up between cuts at a height that is known
     if (pl.laser && lifts && an.routerDown) {
@@ -866,7 +899,7 @@ var TL = (function () {
           [s.markA, s.markB].forEach(function (cross) {
             var p = a === 0 ? [u, cross] : [cross, u];
             pl.tiles[k - 1].marks.push(p);
-            t = [p[0], p[1]]; t[a] -= k * pl.step;
+            t = [p[0] - pl.zero[0], p[1] - pl.zero[1]]; t[a] -= k * pl.step;
             pl.tiles[k].arrive.push(t);
           });
         }
@@ -957,7 +990,7 @@ var TL = (function () {
     var pivot = turn && tile.arrive.length ? tile.arrive[0] : null, cos = Math.cos(turn || 0), sin = Math.sin(turn || 0);
     // A point of the program in the tile's own coordinates: [x, y].
     function place(p) {
-      var x = a === 0 ? p[0] - shift : p[0], y = a === 1 ? p[1] - shift : p[1];
+      var x = p[0] - pl.zero[0] - (a === 0 ? shift : 0), y = p[1] - pl.zero[1] - (a === 1 ? shift : 0);
       if (!pivot) return [x, y];
       return [pivot[0] + cos * (x - pivot[0]) - sin * (y - pivot[1]), pivot[1] + sin * (x - pivot[0]) + cos * (y - pivot[1])];
     }
@@ -1284,7 +1317,7 @@ var TL = (function () {
   }
   function forProgram(settings, job, program) {
     if (sameJob(job, program)) return settings;
-    ['markA', 'markB', 'markZ', 'safeZ', 'plungeFrom', 'plungeFeed', 'bitSize'].forEach(function (k) { settings[k] = null; });
+    ['markA', 'markB', 'markZ', 'safeZ', 'plungeFrom', 'plungeFeed', 'bitSize', 'zero'].forEach(function (k) { settings[k] = null; });
     return settings;
   }
 
@@ -1307,7 +1340,7 @@ var TL = (function () {
     return (h >>> 0).toString(36) + ':' + text.length;
   }
 
-  return { setInches: setInches, len: len, len1: len1, lineUp: lineUp, sameJob: sameJob, chooseAxis: chooseAxis, toolDiameter: toolDiameter, hash: hash, zeroCommand: zeroCommand, offsetMatches: offsetMatches, forProgram: forProgram, analyze: analyze, plan: plan, scan: scan, generate: generate, normalizeSettings: normalizeSettings, tileName: tileName,
+  return { PLACES: PLACES, isPlace: isPlace, setInches: setInches, len: len, len1: len1, lineUp: lineUp, sameJob: sameJob, chooseAxis: chooseAxis, toolDiameter: toolDiameter, hash: hash, zeroCommand: zeroCommand, offsetMatches: offsetMatches, forProgram: forProgram, analyze: analyze, plan: plan, scan: scan, generate: generate, normalizeSettings: normalizeSettings, tileName: tileName,
     parseFirmware: parseFirmware, vec: vec, travelProblems: travelProblems, walk: walk, num: num, MAX_TILES: MAX_TILES };
 })();
 /* TL-CORE-END */
@@ -1408,6 +1441,7 @@ var TL = (function () {
     var ok = s.tiles.every(function (t) { return t && typeof t === 'object' && typeof t.lo === 'number' && typeof t.hi === 'number' && (t.empty || typeof t.path === 'string'); });
     if (!ok || !(s.step > 0) || (s.axis !== 0 && s.axis !== 1)) return null;
     if ([54, 55, 56, 57, 58, 59, 59.1, 59.2, 59.3].indexOf(s.wcs) < 0) s.wcs = null;
+    if (!TL.isPlace(s.zero)) s.zero = null;
     if (typeof s.current !== 'number' || !(s.current >= -1 && s.current < s.tiles.length) || s.current % 1) s.current = -1;
     s.tiles.forEach(function (t) {
       if (!Array.isArray(t.arrive) || !t.arrive.every(isPoint)) t.arrive = [];
@@ -1530,6 +1564,11 @@ var TL = (function () {
       });
       t = reach(b);
       if (t) { g.strokeStyle = '#6aa9ff'; g.lineWidth = 1.5; g.setLineDash([7, 5]); g.strokeRect(X(t[0]), Y(t[3]), (t[2] - t[0]) * s, (t[3] - t[1]) * s); g.setLineDash([]); }
+      if (pl) {                                                  // X0 Y0 for the tile that is loaded, or for tile 1
+        var zt = pl.tiles[data.current > 0 && pl.tiles[data.current] ? data.current : 0], zx = X(pl.zero[0] + (a === 0 ? zt.shift : 0)), zy = Y(pl.zero[1] + (a === 1 ? zt.shift : 0));
+        g.lineWidth = 5; g.strokeStyle = css.getPropertyValue('--color-surface') || '#fff'; cross0(); g.lineWidth = 2.5; g.strokeStyle = '#ff4fa3'; cross0();
+      }
+      function cross0() { g.beginPath(); g.arc(zx, zy, 8, 0, Math.PI * 2); g.moveTo(zx - 13, zy); g.lineTo(zx + 13, zy); g.moveTo(zx, zy - 13); g.lineTo(zx, zy + 13); g.stroke(); }
       g.fillStyle = soft; g.font = '13px sans-serif'; g.textAlign = 'left';
       g.fillText('Y \u2191', 10, H - 26); g.fillText('X \u2192', 10, H - 9);
     }
@@ -1669,7 +1708,7 @@ var TL = (function () {
     $('tl-marks-hint').textContent = (pins
       ? 'The holes must go through the board and into the spoilboard, not deeper. A size a little over the pin, for example 0.1 mm, makes the pins slide in.'
       : 'Marks are made on the line where the next tile starts. Put them in waste material. Give a hole size to use a 3D probe in the holes; leave it empty for one plunge with the bit.') +
-      ' Z is in the program\'s own coordinates' + (pins ? '.' : ': ' + inputs.z.placeholder + (inches ? ' in' : ' mm') + ' is that deep only when Z zero is the top of the material.') +
+      (settings.zero ? ' The positions across are in the program\'s own coordinates, whatever X0 Y0 you chose.' : '') + ' Z is in the program\'s own coordinates' + (pins ? '.' : ': ' + inputs.z.placeholder + (inches ? ' in' : ' mm') + ' is that deep only when Z zero is the top of the material.') +
       (holes ? ' All holes are made by the tool that cuts first in the program' + (libraryBit() !== null ? ' (T' + num(an.cutTool, 0) + ', ' + TL.len(libraryBit()) + ' in the tool library).' : '.') : ' They are made by the first tool a tile uses.');
     $('tl-key-marks-text').textContent = holes ? 'Hole' : 'Mark';
     var travel = fw.travel[a];
@@ -1705,6 +1744,7 @@ var TL = (function () {
       $('tl-stat-size').textContent = num(size[0] / U, 1) + ' × ' + TL.len1(size[1]);
     }
     $('tl-heights-now').textContent = split && plan.safeZ !== null ? 'Between cuts: lift to Z ' + val(plan.safeZ) + ', rapid down to Z ' + val(plan.plungeFrom) + (plan.rapidDown ? '' : ', then down at ' + num(plan.plungeFeed / U, 1) + (inches ? ' in/min' : ' mm/min')) + '.' : '';
+    showPlace();
     $('tl-tile-list').innerHTML = list;
     $('tl-create').disabled = !split;
     $('tl-create').textContent = split ? 'Create ' + plan.n + ' tiles' : 'Create tiles';
@@ -1721,6 +1761,20 @@ var TL = (function () {
     });
   }
 
+  function showPlace() {
+    var z = settings.zero, all = $('tl-zero-grid').querySelectorAll('button'), i, on, r;
+    for (i = 0; i < all.length; i++) { on = all[i].getAttribute('data-zero') === z; all[i].className = on ? 'on' : ''; all[i].setAttribute('aria-pressed', on); }
+    $('tl-zero-name').textContent = z ? TL.PLACES[z].charAt(0).toUpperCase() + TL.PLACES[z].slice(1) : "The program's own zero";
+    show($('tl-zero-own'), !!z);
+    r = plan && plan.area ? [0, 1].map(function (i) { return (i ? 'Y ' : 'X ') + num((plan.area[i][0] - plan.zero[i]) / U, inches ? 2 : 1) + ' to ' + TL.len1(plan.area[i][1] - plan.zero[i]); }).join(', ') : '';
+    $('tl-zero-hint').textContent = (z ? 'Of the area each tile cuts, measured at the bit, not at the edge of the board.' : 'Press a side or a corner to put X0 Y0 there.') + (r ? ' From X0 Y0 a tile reaches ' + r + '.' : '');
+  }
+  function setPlace(z) { if (busy) return; settings.zero = z; refresh(); }
+  $('tl-zero-grid').addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('button[data-zero]') : null;
+    if (b) setPlace(b.getAttribute('data-zero'));
+  });
+  $('tl-zero-own').addEventListener('click', function () { setPlace(null); });
   $('tl-axis-x').addEventListener('click', function () { setAxis('x'); });
   $('tl-axis-y').addEventListener('click', function () { setAxis('y'); });
   function setAxis(axis) {
@@ -1782,7 +1836,7 @@ var TL = (function () {
         files.forEach(function (f) { saves = saves.then(function () { return send('POST', '/api/gcode-files/file/save', f); }); });
         return saves;
       }).then(function () {
-        session = { source: baseName(prog.name), sourcePath: sourcePath, folder: folder, axis: along, step: pl.step, length: pl.length, made: TILES_MADE, marks: pl.marks && !pl.pins, pins: pl.pins, wcs: from.wcs, tiles: tiles, current: -1,
+        session = { source: baseName(prog.name), sourcePath: sourcePath, folder: folder, axis: along, step: pl.step, length: pl.length, made: TILES_MADE, marks: pl.marks && !pl.pins, pins: pl.pins, zero: pl.zeroAt, wcs: from.wcs, tiles: tiles, current: -1,
           made_from: { hash: TL.hash(prog.text), settings: used, laser: pl.laser }, found: null };
         origin = { text: prog.text, an: from, plan: pl };
         return saveAll();
@@ -1848,7 +1902,9 @@ var TL = (function () {
       if (session.pins) before.push('Put the two <b>dowel pins</b> in the holes that tile 1 drilled in the spoilboard. Lower the board so that the holes tile ' + (prev + 1) + ' drilled at its end sit on the pins, and clamp it. Leave work zero where it is.');
       else if (!marked) before.push('Leave work zero where it is.');
     } else if (cur === 0) {
-      before.push('Set work zero as you would for the whole program' + (session.wcs && session.wcs !== 54 ? ', in <b>G' + session.wcs + '</b>, the work offset the program uses' : '') + '. The first tile uses the program\'s own coordinates.');
+      var inWcs = session.wcs && session.wcs !== 54 ? ', in <b>G' + session.wcs + '</b>, the work offset the program uses' : '';
+      before.push(!session.zero ? 'Set work zero as you would for the whole program' + inWcs + '. The first tile uses the program\'s own coordinates.' :
+        'Set X0 Y0 at the <b>' + TL.PLACES[session.zero] + '</b> of the area this tile cuts' + inWcs + ', and Z zero as the program expects it.' + (tile.min ? ' From there the tile goes X ' + num(tile.min[0] / U, inches ? 2 : 1) + ' to ' + TL.len1(tile.max[0]) + ' and Y ' + num(tile.min[1] / U, inches ? 2 : 1) + ' to ' + TL.len1(tile.max[1]) + '.' : ''));
     }
     if (cur >= 0) after.push('Close this window and start the job.' + (!tile.marks ? '' : session.pins ? (cur === 0 ? ' Before its first cut this tile drills the two pin holes into the spoilboard and two holes at its end.' : ' Before its first cut this tile drills the two holes at its end for the next tile.') :
       tile.marksOnly ? ' Nothing of the program is in this tile; it only makes the two registration marks for the next one.' : ' This tile cuts the two registration marks for the next one before its first cut.'));

@@ -434,6 +434,48 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
   await type(w.page, '#tl-length', '800'); await w.page.click('#tl-create'); await w.page.waitForFunction(() => !document.getElementById('tl-run').hidden);
   check('a drilling program is tiled, as moves', s.saves.length === 3 && s.saves.every((f) => run(s.files[f]).errors.length === 0 && !/G8[1-9]/.test(s.files[f])));
   await w.page.close(); s.stop();
+  // 10. New in 0.4.0: where X0 Y0 is. A program with its zero in the middle of the back, longer than the travel.
+  const BACK = 'G21 G90\nG0 Z15\nM3 S18000\nG0 X-150 Y-2000\nG0 Z5\nG1 Z-2 F300\nG1 Y0 F1500\nG1 X150\nG1 Y-2000\nG1 X-150\nG0 Z15\nM5\nM30\n';
+  s = await new Sender({ files: { 'back.nc': BACK, 'a.nc': LINE('G21 G90') } }).listen(); s.loadStored('back.nc'); w = await open(browser, s);
+  await type(w.page, '#tl-length', '800');
+  check('zero: the program\'s own to start with, and what that means is told', (await text(w.page, '#tl-zero-name')) === "The program's own zero" && /X -150 to 150 mm, Y -2000 to -1200 mm/.test(await text(w.page, '#tl-zero-hint')) && !(await visible(w.page, '#tl-zero-own')) && !(await w.page.$('#tl-zero-grid .on')), await text(w.page, '#tl-zero-hint'));
+  const reach = { bl: '0 to 300 mm, Y -800 to 0', bc: '-150 to 150 mm, Y -800 to 0', br: '-300 to 0 mm, Y -800 to 0', ml: '0 to 300 mm, Y -400 to 400', mc: '-150 to 150 mm, Y -400 to 400', mr: '-300 to 0 mm, Y -400 to 400', fc: '-150 to 150 mm, Y 0 to 800', fr: '-300 to 0 mm, Y 0 to 800', fl: '0 to 300 mm, Y 0 to 800' };
+  for (const z of Object.keys(reach)) {
+    await w.page.click('[data-zero=' + z + ']');
+    check('zero ' + z + ': chosen, named, and the reach follows', (await text(w.page, '#tl-zero-hint')).includes('X ' + reach[z] + ' mm') && (await w.page.$$('#tl-zero-grid .on')).length === 1 && await w.page.getAttribute('[data-zero=' + z + ']', 'aria-pressed') === 'true' && (await text(w.page, '#tl-zero-name')).toLowerCase() === (await w.page.getAttribute('[data-zero=' + z + ']', 'aria-label')).toLowerCase(), await text(w.page, '#tl-zero-hint'));
+  }
+  await w.page.click('#tl-zero-own'); check('zero: back to the program\'s own', !(await w.page.$('#tl-zero-grid .on')) && /Y -2000 to -1200/.test(await text(w.page, '#tl-zero-hint')));
+  await w.page.click('[data-zero=fl]'); await w.page.waitForTimeout(100); await shot(w.page, '12-zero');
+  await w.page.click('#tl-create'); await w.page.waitForFunction(() => !document.getElementById('tl-run').hidden);
+  check('zero: the tiles are written from it, and the steps say where to set it', s.saves.length === 3 && s.settings.zero === 'fl' && s.settings.session.zero === 'fl' && s.settings.session.tiles.every((t) => Math.abs(t.min[0]) < 1e-4 && Math.abs(t.min[1]) < 1e-4) && /Set X0 Y0 at the front left corner of the area this tile cuts/.test(await text(w.page, '#tl-steps')) && /X 0 to 300 mm and Y 0 to 800 mm/.test(await text(w.page, '#tl-steps')), await text(w.page, '#tl-steps'));
+  await w.page.waitForTimeout(150); await shot(w.page, '12-zero-run');
+  await w.page.click('#tl-again'); await w.page.waitForFunction(() => !document.getElementById('tl-setup').hidden);
+  check('zero: kept for this program', await w.page.$eval('[data-zero=fl]', (e) => e.className === 'on'));
+  check('zero: no machine command was sent, no page errors', s.commands.length === 0 && w.errors.length === 0, w.errors);
+  await w.page.close();
+  s.loadStored('a.nc'); w = await open(browser, s);
+  check('zero: another program starts with its own', !(await w.page.$('#tl-zero-grid .on')));
+  await w.page.close();
+  for (const size of [{ width: 1920, height: 1080 }, { width: 1024, height: 768 }, { width: 800, height: 480 }, { width: 390, height: 844 }, { width: 320, height: 640 }]) {
+    w = await open(browser, s, size); await w.page.click('[data-zero=br]');
+    const cut = await w.page.evaluate(() => { const g = document.getElementById('tl-zero-grid').getBoundingClientRect(), c = document.querySelector('#tl-setup .tl-zero').parentNode.getBoundingClientRect(), t = document.querySelector('#tl-setup .tl-zero-text').getBoundingClientRect(); return g.width >= 132 && g.height >= 132 && g.right <= t.left + 1 && t.right <= c.right && t.width > 60; });
+    check('zero: fits at ' + size.width + ' x ' + size.height, cut && await noSideScroll(w.page) && w.errors.length === 0); await shot(w.page, '13-zero-' + size.width);
+    await w.page.close();
+  }
+  s.stop();
+  // the marks follow the zero that was chosen, also when the tile is read and written again to turn it
+  s = await new Sender({ files: { 'sign.nc': SIGN } }).listen(); s.loadStored('sign.nc'); w = await open(browser, s);
+  await type(w.page, '#tl-length', '800'); await w.page.click('[data-zero=br]'); await w.page.check('#tl-align-marks'); await type(w.page, '#tl-mark-a', '10'); await type(w.page, '#tl-mark-b', '290'); await type(w.page, '#tl-mark-z', '-0.5');
+  await w.page.click('#tl-create'); await w.page.waitForFunction(() => !document.getElementById('tl-run').hidden); await w.page.close();
+  w = await open(browser, s); await w.page.click('#tl-load-next'); await w.page.waitForFunction(() => /Tile 2 of 3 is loaded/.test(document.getElementById('tl-steps-title').textContent));
+  check('zero with marks: mark A is told from the chosen zero', /Mark A becomes X -290, Y -800/.test(await text(w.page, '#tl-spot-a-text')), await text(w.page, '#tl-spot-a-text'));
+  s.mpos = [-600, -900, -20]; await w.page.click('#tl-take-a'); await w.page.waitForFunction(() => document.getElementById('tl-spot-a').className.includes('done'));
+  s.mpos = [-600 + 280 * Math.cos(0.01), -900 + 280 * Math.sin(0.01), -20]; await w.page.click('#tl-take-b'); await w.page.waitForFunction(() => !document.getElementById('tl-lineup').disabled);
+  s.mpos = [-600, -900, -20]; await w.page.click('#tl-lineup'); await w.page.waitForFunction(() => !document.getElementById('tl-run-ok').hidden || !document.getElementById('tl-run-warn').hidden || !document.getElementById('tl-run-bad').hidden);
+  const zp = TL.plan(TL.analyze(SIGN), s.settings.session.made_from.settings);
+  check('zero with marks: the turned tile and the zero line match', /G10 L20 P\d X-290 Y-800$/.test(s.commands.join()) && s.files['Tiles/sign/sign_tile2of3.nc'] === TL.generate(SIGN, TL.analyze(SIGN), zp, 1, TL.lineUp(zp.tiles[1].arrive, s.settings.session.found.a, s.settings.session.found.b).turn).gcode, s.commands);
+  check('zero with marks: no page errors', w.errors.length === 0, w.errors);
+  await w.page.close(); s.stop();
   // inches
   s = await new Sender({ files: { 'a.nc': LINE('G21 G90') }, units: 'imperial' }).listen(); s.loadStored('a.nc'); w = await open(browser, s);
   check('inches: fields, hints and numbers', (await w.page.inputValue('#tl-length')) === '48' && /Y travel is 49.21 in/.test(await text(w.page, '#tl-length-hint')) && (await text(w.page, '#tl-stat-step')) === '48 in' && (await text(w.page, '#tl-setup .tl-unit')) === 'in', await w.page.inputValue('#tl-length') + await text(w.page, '#tl-length-hint'));

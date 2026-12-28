@@ -64,7 +64,7 @@ function checkTiling(TL, text, settings, opts) {
       p.x = A[0] + c * dx - s * dy; p.y = A[1] + s * dx + c * dy;
     }
     // back to the program's own coordinates
-    for (const p of T.points) { if (a === 0) p.x += tile.shift; else p.y += tile.shift; }
+    for (const p of T.points) { p.x += pl.zero[0] + (a === 0 ? tile.shift : 0); p.y += pl.zero[1] + (a === 1 ? tile.shift : 0); }
 
     // nothing leaves the tile
     for (const p of T.points) {

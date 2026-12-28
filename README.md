@@ -2,11 +2,11 @@
 
 ### Tiling for ncSender
 
-**Version 0.3.0** · [Download the latest release](https://github.com/Gedas-dev/ncsender-plugin-tiling/releases/latest)
+**Version 0.4.0** · [Download the latest release](https://github.com/Gedas-dev/ncsender-plugin-tiling/releases/latest)
 
 An [ncSender](https://github.com/siganberg/ncSender) plugin for cutting a program that is **longer than the machine bed**. It splits the loaded program into tiles along X or Y. You cut the first tile, move the material by the tile step, cut the next one, and so on.
 
-![The Tiling window, one feature after the other: the tile length is set to 800 mm with a 20 mm overlap, the picture is zoomed, tiles of the same length, dowel pins and two marks are shown, and the heights read from the program. Create 3 tiles saves them and loads tile 1. Then tile 2 is loaded, the steps say to move the board 780 mm, the positions of marks A and B are taken, and Line up tile 2 moves and turns the tile to match the board. Last, another tile is loaded, the tiles are changed, and the job is split along X.](docs/window.gif)
+![The Tiling window, one feature after the other: the tile length is set to 800 mm with a 20 mm overlap, the picture is zoomed, tiles of the same length, dowel pins and two marks are shown, and the heights read from the program. Create 3 tiles saves them and loads tile 1. X0 Y0 is put on another corner. Then tile 2 is loaded, the steps say to move the board 780 mm, the positions of marks A and B are taken, and Line up tile 2 moves and turns the tile to match the board. Last, another tile is loaded, the tiles are changed, and the job is split along X.](docs/window.gif)
 
 - **Splits on the tile edge:** every cut that crosses an edge stops exactly on it in one tile and starts exactly there in the next. Arcs stay arcs with the same centre.
 - **Lifts and comes back safely:** at an edge the tool lifts to the safe height. On the way back it travels at the safe height, comes down fast to the "Rapid down to" height, and feeds down from there at the plunge feed.
@@ -15,6 +15,7 @@ An [ncSender](https://github.com/siganberg/ncSender) plugin for cutting a progra
 - **Starts only where it cuts:** a laser, torch or spindle that the program starts close to the work starts only in the tile that has the cut, at the place where the cut begins.
 - **Three ways to line up the next tile:** move the board by exactly the step, let each tile make two marks, or let the holes sit on dowel pins.
 - **The tile follows the board:** with two marks the next tile is moved **and turned** to match how the board really lies, so it does not have to be perfectly square.
+- **Work zero where you want it:** put X0 Y0 on any corner, on the middle of any side or in the centre of the area each tile cuts, whatever zero the program was made with.
 - **Drilling cycles:** G81, G82, G83, G73, G85 and G89 are written out as moves. A hole in the overlap is drilled by one tile only.
 - **Tiles of the same length,** if you want them, instead of a short last one.
 - **A picture you can zoom:** the job from above with the tiles, the marks or holes and the travel of your machine. Scroll or pinch to zoom, drag to move.
@@ -31,13 +32,23 @@ An [ncSender](https://github.com/siganberg/ncSender) plugin for cutting a progra
 
 #### Cutting a long job
 
-1. Put the **start end** of the material on the machine and set work zero as you would for the whole program, in the work offset the program uses. The first tile uses the program's own coordinates, so the start of the job must be within reach.
+1. Put the **start end** of the material on the machine and set work zero, in the work offset the program uses. Unless you choose another place under **Work zero**, the first tile uses the program's own coordinates, so the start of the job must be within reach.
 2. In the Tiling window choose the axis to split along and the **tile length**: how far your machine can cut along that axis in one go. For a new program the window picks the axis that is longer than your travel. The picture shows the job from above, X to the right and Y up, the same way round as ncSender's own view.
-3. Press **Create tiles**. The tiles are saved and tile 1 is loaded. Close the window and start the job.
-4. When tile 1 has finished, move the material by the step shown in the window, **towards the minus end of the axis**, keep it square, and clamp it.
-5. Open Tiling again and press **Load tile 2**. Line up as described below, close the window and start the job. Repeat for each tile.
+3. Under **Work zero** choose where X0 Y0 is, if the program's own zero does not suit you. This is needed when the program has its zero at the back or in the middle: its first tile would otherwise start a long way off the machine. See below.
+4. Press **Create tiles**. The tiles are saved and tile 1 is loaded. Close the window and start the job.
+5. When tile 1 has finished, move the material by the step shown in the window, **towards the minus end of the axis**, keep it square, and clamp it.
+6. Open Tiling again and press **Load tile 2**. Line up as described below, close the window and start the job. Repeat for each tile.
 
 ![Tile 2 is loaded: the steps say to move the material 780 mm, marks A and B are taken, the board is turned 0.8 degrees, and Line up tile 2 is ready](docs/tiles.png)
+
+#### Where X0 Y0 is
+
+Press one of the nine places under **Work zero (X0 Y0)**: four corners, the middle of four sides, or the centre. The picture shows it as a pink cross, and the window tells how far a tile reaches from there. **Use the program's own zero** goes back.
+
+- The place is on the **area a tile cuts**, so it is on the same spot of the machine for every tile and work zero stays put between tiles.
+- The area is measured where the middle of the bit goes, not at the edge of the board. If the cuts start 10 mm in from the edge of the board, X0 Y0 is 10 mm in too.
+- Z is not changed. The places of marks and pin holes across the board are still entered in the program's own coordinates.
+- The choice is kept for that program only. Another program starts with its own zero.
 
 #### Lining up the next tile
 
