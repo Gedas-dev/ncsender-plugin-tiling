@@ -1,11 +1,9 @@
 ## What's Changed
 
 ### New Features
-- **ChatGPT and Gemini**: choose Claude, ChatGPT or Gemini to look at the tiles and propose better settings. Each one uses your own API key.
-- **Adding a key**: three short steps with a link to the right page are in the window.
-- **Model**: enter another model when you do not want the suggested one.
+- **Free AI check**: use your normal Claude, ChatGPT or Gemini account, without an API key. One button copies the question and opens the chat; paste the answer back and the suggestions appear.
 
 ### Improvements
-- **Messages**: the window says when a model is not known, when a key is not accepted and when the credit of an account is used up.
+- **API key**: a key is now optional, for a check without copying. The cheapest model of each company is used unless you enter another.
 
-![The Tiling window in version 0.6.0](https://raw.githubusercontent.com/Gedas-dev/ncsender-plugin-tiling/v0.6.0/docs/window.gif)
+![The Tiling window in version 0.7.0](https://raw.githubusercontent.com/Gedas-dev/ncsender-plugin-tiling/v0.7.0/docs/window.gif)

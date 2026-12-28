@@ -33,6 +33,10 @@
   #tl-root .tl-row > label { flex: 1 1 auto; }
   #tl-root input[type=text] { flex: none; width: 6.4em; min-height: 40px; padding: 6px 8px; border: 1px solid var(--tl-line); border-radius: 8px; background: var(--tl-bg); color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-align: right; }
   #tl-root input[type=password] { flex: 1 1 auto; width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid var(--tl-line); border-radius: 8px; background: var(--tl-bg); color: inherit; font: inherit; }
+  #tl-root .tl-steps2 { margin: 10px 0; padding: 12px 14px 12px 32px; border: 1px solid var(--tl-accent); border-radius: 8px; font-size: .95em; }
+  #tl-root .tl-steps2 li { margin: 6px 0; }
+  #tl-root a.tl-btn { display: inline-block; text-decoration: none; margin: 6px 0; }
+  #tl-root textarea { display: block; width: 100%; height: 84px; margin-top: 6px; padding: 8px 10px; resize: vertical; border: 1px solid var(--tl-line); border-radius: 8px; background: var(--tl-bg); color: inherit; font: inherit; }
   #tl-root .tl-how { margin: 8px 0; padding-left: 20px; font-size: .92em; }
   #tl-root .tl-how li { margin: 4px 0; }
   #tl-root .tl-how a { color: var(--tl-accent); text-decoration: underline; overflow-wrap: anywhere; }
@@ -249,13 +253,14 @@
             <label id="tl-ai-label">Ask an AI too</label>
             <span class="tl-seg" id="tl-ai" role="group" aria-labelledby="tl-ai-label"><button type="button" data-ai="claude">Claude</button><button type="button" data-ai="chatgpt">ChatGPT</button><button type="button" data-ai="gemini">Gemini</button></span>
           </div>
+          <div class="tl-hint" id="tl-free">Free with your normal account: copy the question, paste the answer.</div>
           <div class="tl-buttons"><button type="button" class="tl-btn" id="tl-ask">Check with Claude</button></div>
           <div id="tl-check-out" role="status"></div>
           <details class="tl-more" id="tl-key-box">
-            <summary id="tl-key-title">Claude API key</summary>
+            <summary id="tl-key-title">Automatic, with an API key (optional)</summary>
             <ol class="tl-how">
               <li>Open <a id="tl-key-link" target="_blank" rel="noopener noreferrer"></a> and sign in.</li>
-              <li>Press <b id="tl-key-press"></b> and copy the key. Add credit to the account if it asks for it.</li>
+              <li>Press <b id="tl-key-press"></b> and copy the key.<span id="tl-key-credit"> Add credit to the account if it asks for it.</span></li>
               <li>Paste the key here and press <b>Save</b>.</li>
             </ol>
             <div class="tl-row"><input type="password" id="tl-key" autocomplete="off" spellcheck="false" aria-label="API key"></div>
@@ -2151,13 +2156,13 @@ var TL = (function () {
   // presses Use these settings.
   // request: what is sent. answer: the text of a complete answer, or null.
   var AIS = {
-    claude: { name: 'Claude', page: 'platform.claude.com/settings/keys', press: 'Create key', company: 'Anthropic', model: 'claude-opus-5-6', keyName: 'community.tiling.claude-key', like: 'sk-ant-…',
+    claude: { name: 'Claude', page: 'platform.claude.com/settings/keys', press: 'Create key', company: 'Anthropic', model: 'claude-haiku-5-5', chat: 'claude.ai/new', keyName: 'community.tiling.claude-key', like: 'sk-ant-…',
       request: function (key, model, data) {
         return { url: 'https://api.anthropic.com/v1/messages', headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' },
           body: { model: model, max_tokens: 16000, system: BRIEF, messages: [{ role: 'user', content: data }], output_config: { format: { type: 'json_schema', schema: REPLY } } } };
       },
       answer: function (j) { return j.stop_reason === 'end_turn' ? texts(j.content, 'text') : null; } },
-    chatgpt: { name: 'ChatGPT', page: 'platform.openai.com/api-keys', press: 'Create new secret key', company: 'OpenAI', model: 'gpt-6.3-astra', keyName: 'community.tiling.chatgpt-key', like: 'sk-…',
+    chatgpt: { name: 'ChatGPT', page: 'platform.openai.com/api-keys', press: 'Create new secret key', company: 'OpenAI', model: 'gpt-6-luna', chat: 'chatgpt.com', keyName: 'community.tiling.chatgpt-key', like: 'sk-…',
       request: function (key, model, data) {
         return { url: 'https://api.openai.com/v1/responses', headers: { authorization: 'Bearer ' + key },
           body: { model: model, max_output_tokens: 16000, store: false, instructions: BRIEF, input: data, text: { format: { type: 'json_schema', name: 'tiling_check', strict: true, schema: REPLY } } } };
@@ -2166,7 +2171,7 @@ var TL = (function () {
         if (j.status !== 'completed' || !Array.isArray(j.output)) return null;
         return j.output.filter(function (o) { return o && o.type === 'message'; }).map(function (o) { return texts(o.content, 'output_text') || ''; }).join('') || null;
       } },
-    gemini: { name: 'Gemini', page: 'aistudio.google.com/apikey', press: 'Create API key', company: 'Google', model: 'gemini-4-argon', keyName: 'community.tiling.gemini-key', like: 'Gemini API key',
+    gemini: { name: 'Gemini', page: 'aistudio.google.com/apikey', press: 'Create API key', company: 'Google', model: 'gemini-3.1-flash-lite', free: true, chat: 'gemini.google.com/app', keyName: 'community.tiling.gemini-key', like: 'Gemini API key',
       request: function (key, model, data) {
         return { url: 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', headers: { 'x-goog-api-key': key },
           body: { systemInstruction: { parts: [{ text: BRIEF }] }, contents: [{ role: 'user', parts: [{ text: data }] }], generationConfig: { maxOutputTokens: 16000, responseMimeType: 'application/json', responseJsonSchema: REPLY } } };
@@ -2188,8 +2193,10 @@ var TL = (function () {
   function showKey() {
     var ai = aiNow(), k = readKey(), all = $('tl-ai').querySelectorAll('button'), i, on;
     for (i = 0; i < all.length; i++) { on = AIS[all[i].getAttribute('data-ai')] === ai; all[i].className = on ? 'on' : ''; all[i].setAttribute('aria-pressed', on); }
-    $('tl-ask').textContent = 'Check with ' + ai.name; $('tl-key-title').textContent = ai.name + ' API key';
-    $('tl-key-hint').textContent = 'Each check is charged to that account; a normal ' + ai.name + ' subscription does not include it. The key is kept in this browser only and is sent to ' + ai.company + ' only. Sizes, settings, the tile list, the results of the check and a few lines of G-code without comments are sent, not the whole program and not its name.';
+    $('tl-ask').textContent = 'Check with ' + ai.name;
+    $('tl-free').textContent = readKey() ? 'Automatic, with your API key.' : 'Free with your normal ' + ai.name + ' account: copy the question, paste the answer.';
+    show($('tl-key-credit'), !ai.free);
+    $('tl-key-hint').textContent = (ai.free ? 'Google has a free tier for this model, with a limit; Google may use what you send for free to improve its products.' : 'Each check is charged to that account; a normal ' + ai.name + ' subscription does not include it. The cheapest model is used.') + ' The key is kept in this browser only and is sent to ' + ai.company + ' only. Sizes, settings, the tile list, the results of the check and a few lines of G-code without comments are sent, not the whole program and not its name.';
     $('tl-key-link').textContent = ai.page; $('tl-key-link').href = 'https://' + ai.page; $('tl-key-press').textContent = ai.press;
     $('tl-key').value = ''; $('tl-key').placeholder = k ? 'Saved, ends in ' + k.slice(-4) : ai.like; show($('tl-key-forget'), !!k);
     $('tl-model').value = recall(ai.keyName + '.model'); $('tl-model').placeholder = ai.model;
@@ -2268,8 +2275,8 @@ var TL = (function () {
       setting: { type: 'string', enum: ['axis', 'tileLength', 'overlap', 'wholeParts', 'evenTiles', 'skipUnusedTools', 'zero', 'safeZ', 'plungeFrom', 'plungeFeed'] }, value: { type: 'string' }, why: { type: 'string' } } } } } };
   function whyNot(ai, status, j) {
     var e = (Array.isArray(j) ? j[0] : j) || {}, m = e.error && e.error.message;
-    if (status === 401 || status === 403 || (status === 400 && /api key/i.test(m || ''))) return 'The API key was not accepted. Check it under ' + ai.name + ' API key.';
-    if (status === 404) return ai.name + ' does not know the model ' + readModel() + '. Enter another one under ' + ai.name + ' API key.';
+    if (status === 401 || status === 403 || (status === 400 && /api key/i.test(m || ''))) return 'The API key was not accepted. Check it below.';
+    if (status === 404) return ai.name + ' does not know the model ' + readModel() + '. Enter another one below.';
     if (status === 429) return 'Too many requests, or the limit or credit of your account is used up. Look at your account, or try again later.';
     if (status >= 500) return ai.name + ' is busy or not available at the moment. Try again in a minute.';
     return ai.name + ' did not take the request (' + status + (m ? ': ' + m : '') + ').';
@@ -2308,7 +2315,7 @@ var TL = (function () {
       '<div class="tl-hint">' + ai.name + ' can be wrong. Look at every tile in the visualizer before you cut it.</div>');
   }
   $('tl-ask').addEventListener('click', function () {
-    if (!readKey()) { $('tl-key-box').open = true; $('tl-key').focus(); put('<div class="tl-hint">Save your ' + aiNow().name + ' API key first.</div>'); return; }
+    if (!readKey()) { startCheck(function () { showFree(); }); return; }
     startCheck(function () {
       var stop = window.AbortController ? new AbortController() : { signal: undefined, abort: function () {} }, mine = checked, late = false, timer, ai = aiNow();
       asking = stop; put(checked.html + '<div class="tl-hint">' + ai.name + ' is looking at the tiles…</div>');
@@ -2324,6 +2331,44 @@ var TL = (function () {
       });
     });
   });
+  // The free way: the person carries the question to the normal chat of the AI and its answer back.
+  function question() {
+    var d = forAi();
+    d.gcode = d.gcode.slice(0, 2).map(function (g) { return { tile: g.tile, lines: g.lines.slice(0, 20) }; });
+    return BRIEF + '\nAnswer with one JSON code block and nothing else, in exactly this form (verdict is good, look or fix; level is ok, warning or problem; changes may be empty):\n' +
+      '{"verdict":"good","summary":"one or two sentences","findings":[{"level":"ok","text":"..."}],"changes":[{"setting":"tileLength","value":"500","why":"..."}]}\n' + QUESTION_END + '\n' + JSON.stringify(d);
+  }
+  var QUESTION_END = 'THE PLAN TO CHECK:';
+  // The JSON in a pasted answer, with or without words and a code block around it. A string says what is wrong.
+  function readPasted(t) {
+    if (t.indexOf(QUESTION_END) >= 0) return 'That is the question. Paste the answer of the chat here.';
+    var from = t.indexOf('{'), to = t.lastIndexOf('}'), a = null;
+    if (from < 0 || to < from) return 'No answer was found in this text. Copy the whole answer, down to the last }.';
+    t = t.slice(from, to + 1);
+    try { a = JSON.parse(t); } catch (e) { try { a = JSON.parse(t.replace(/[\u201c\u201d\u201e]/g, '"').replace(/\u00a0/g, ' ').replace(/,\s*([}\]])/g, '$1')); } catch (e2) { a = null; } }
+    if (!a || typeof a.summary !== 'string') return 'The answer could not be read. Copy the whole answer, or ask the chat to send it again as JSON.';
+    return { verdict: a.verdict, summary: a.summary, findings: Array.isArray(a.findings) ? a.findings : [], changes: Array.isArray(a.changes) ? a.changes : [] };
+  }
+  // navigator.clipboard is only there on https and localhost; ncSender is often opened by its address on the network.
+  function copyText(t) {
+    var box = document.createElement('textarea'), ok = false;
+    box.value = t; box.style.cssText = 'position:fixed;top:0;left:0;opacity:0;height:1px'; root.appendChild(box); box.select();
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    root.removeChild(box);
+    if (window.navigator.clipboard && window.navigator.clipboard.writeText) return window.navigator.clipboard.writeText(t).then(function () { return true; }, function () { return ok; });
+    return Promise.resolve(ok);
+  }
+  function showFree() {
+    var ai = aiNow();
+    put(checked.html + '<ol class="tl-steps2"><li>Press this, paste into the chat and send.<br><a class="tl-btn primary" id="tl-copy" target="_blank" rel="noopener noreferrer" href="https://' + ai.chat + '">Copy and open ' + ai.name + '</a><div class="tl-hint" id="tl-copied"></div></li>' +
+      '<li><label for="tl-paste">Copy the answer and paste it here.</label><textarea id="tl-paste" spellcheck="false" autocomplete="off"></textarea><div class="tl-msg bad" id="tl-paste-bad" hidden></div></li></ol>');
+  }
+  $('tl-check-out').addEventListener('input', function (ev) {
+    if (!ev.target || ev.target.id !== 'tl-paste' || busy || !checked || checked.key !== planKey()) return;
+    var t = ev.target.value.trim(), a = t ? readPasted(t) : '';
+    if (a && typeof a === 'object') { showAnswer(aiNow(), a); return; }
+    $('tl-paste-bad').textContent = a; show($('tl-paste-bad'), !!a);
+  });
   function useSettings(next, note) {
     var before = TL.normalizeSettings(settings);
     settings = TL.normalizeSettings(next); fillSetup(); setupPicture.fit(); refresh();
@@ -2335,6 +2380,15 @@ var TL = (function () {
   $('tl-check-out').addEventListener('click', function (ev) {
     if (busy) return;
     var id = ev.target && ev.target.id;
+    if (id === 'tl-copy' && checked) {                            // (the link itself opens the chat)
+      var ask = question();
+      copyText(ask).then(function (ok) {
+        if (gone() || !$('tl-copied')) return;
+        $('tl-copied').innerHTML = ok ? 'Copied. Paste it with Ctrl+V, or \u2318V on a Mac.' : 'It could not be copied. Select this text and copy it:<textarea id="tl-question" readonly></textarea>';
+        if (!ok) { $('tl-question').value = ask; $('tl-question').select(); }
+      });
+      return;
+    }
     if (id === 'tl-use' && checked && checked.next && checked.key === planKey()) useSettings(checked.next, true);
     else if (id === 'tl-undo' && undo) useSettings(undo, false);
   });

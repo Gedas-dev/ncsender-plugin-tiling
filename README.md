@@ -2,7 +2,7 @@
 
 ### Tiling for ncSender
 
-**Version 0.6.0** · [Download the latest release](https://github.com/Gedas-dev/ncsender-plugin-tiling/releases/latest)
+**Version 0.7.0** · [Download the latest release](https://github.com/Gedas-dev/ncsender-plugin-tiling/releases/latest)
 
 An [ncSender](https://github.com/siganberg/ncSender) plugin for cutting a program that is **longer than the machine bed**. It splits the loaded program into tiles along X or Y. You cut the first tile, move the material by the tile step, cut the next one, and so on.
 
@@ -10,7 +10,7 @@ An [ncSender](https://github.com/siganberg/ncSender) plugin for cutting a progra
 
 - **Keeps parts whole:** a part that does not fit in a tile moves to the next tile, with the holes and pockets inside it. Only a part that is longer than a tile is split.
 - **Checks its own work:** the finished tiles are read again and compared with the program before they are saved.
-- **Check with an AI:** if you want, Claude, ChatGPT or Gemini looks at the plan and proposes better settings, with your own API key.
+- **Check with an AI:** if you want, Claude, ChatGPT or Gemini looks at the plan and proposes better settings, free with your normal account.
 - **Splits on the tile edge:** when a part has to be split, every cut that crosses an edge stops exactly on it in one tile and starts exactly there in the next. Arcs stay arcs with the same centre.
 - **Lifts and comes back safely:** at an edge the tool lifts to the safe height. On the way back it travels at the safe height, comes down fast to the "Rapid down to" height, and feeds down from there at the plunge feed.
 - **Heights read from the program:** the safe height is the highest height the program itself travels at, and "Rapid down to" is never below a height the program starts to feed down from. The window shows the heights it will use, and you can change them.
@@ -61,7 +61,11 @@ An [ncSender](https://github.com/siganberg/ncSender) plugin for cutting a progra
 
 Choose **Claude**, **ChatGPT** or **Gemini** and press **Check with ...** to make the same check and then ask that AI to look at the plan. It tells what it finds and can propose other settings.
 
-- You need your own API key. Create one at [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys) for Claude, [platform.openai.com/api-keys](https://platform.openai.com/api-keys) for ChatGPT or [aistudio.google.com/apikey](https://aistudio.google.com/apikey) for Gemini, copy it, paste it under **API key** in the window and press **Save**. A ChatGPT, Claude or Gemini subscription is not an API key. Each check is charged to the account of the key.
+**Free, with your normal account:** press **Copy and open ...**, paste the question into the chat and send it. Copy the answer and paste it back into the window. No API key is needed; only the normal limits of your account count. When ncSender runs on a touch screen without a browser, open ncSender in the browser of your computer for this.
+
+**Automatic, with an API key (optional):**
+
+- Create a key at [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys) for Claude, [platform.openai.com/api-keys](https://platform.openai.com/api-keys) for ChatGPT or [aistudio.google.com/apikey](https://aistudio.google.com/apikey) for Gemini, copy it, paste it under **Automatic, with an API key** in the window and press **Save**. A ChatGPT, Claude or Gemini subscription is not an API key. Each check is charged to the account of the key, except within Google's free tier for Gemini. The plugin uses the cheapest model of each company.
 - Each AI has its own key and model. Leave **Model** empty to use the one the plugin suggests, or enter another when that one is not offered any more.
 - The key is kept in the browser you use, not in ncSender, and is sent only to the company it belongs to. Anyone who uses the same browser can use it; **Forget key** removes it.
 - Sent are the sizes, your settings, the tile list, the results of the check and a few lines of G-code without comments. The whole program and its name are not sent.
